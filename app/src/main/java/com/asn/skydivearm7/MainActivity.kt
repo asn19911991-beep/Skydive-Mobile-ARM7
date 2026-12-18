@@ -66,6 +66,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var pendingMessage = ""
     private var lastRequestMessage = ""
     private var lastRequestImageDataUrl: String? = null
+    private var isRequestInProgress = false
 
     private var screenProjection: MediaProjection? = null
     private var screenReader: ImageReader? = null
@@ -1243,11 +1244,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun sendToBackend(message: String, imageDataUrl: String?, isRetry: Boolean = false) {
-        saveSettings()
-        if (!isRetry) {
-            lastRequestMessage = message
-            lastRequestImageDataUrl = imageDataUrl
-        }
         val baseUrl = endpointField.text.toString().trim().trimEnd('/')
         if (!baseUrl.startsWith("https://")) {
             statusText.text = "Backend adresi https:// ile başlamalı."
@@ -1257,8 +1253,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             statusText.text = "Mesaj boş olamaz."
             return
         }
+        if (isRequestInProgress) {
+            statusText.text = "Önce mevcut AI yanıtının tamamlanmasını bekle."
+            return
+        }
 
+        saveSettings()
+        if (!isRetry) {
+            lastRequestMessage = message
+            lastRequestImageDataUrl = imageDataUrl
+        }
+        isRequestInProgress = true
         statusText.text = "AI düşünüyor..."
+
         val providerId = providerOptions.getOrElse(providerSpinner.selectedItemPosition) { "auto" }
         val history = JSONArray()
         conversation.takeLast(8).forEach { history.put(it) }
@@ -1271,9 +1278,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .put("message", message)
             .put("provider", providerId)
             .put("history", history)
-        if (!imageDataUrl.isNullOrBlank()) {
-            payload.put("image_data_url", imageDataUrl)
-        }
+        if (!imageDataUrl.isNullOrBlank()) payload.put("image_data_url", imageDataUrl)
 
         val body = payload.toString().toRequestBody(
             "application/json; charset=utf-8".toMediaType()
@@ -1282,53 +1287,62 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .url(baseUrl + "/v1/assistant/respond")
             .post(body)
         val accessToken = accessTokenField.text.toString().trim()
-        if (accessToken.isNotEmpty()) {
-            requestBuilder.header("x-app-token", accessToken)
-        }
+        if (accessToken.isNotEmpty()) requestBuilder.header("x-app-token", accessToken)
 
-        http.newCall(requestBuilder.build()).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                runOnUiThread {
-                    statusText.text = "Bağlantı hatası: " + (e.message ?: "sunucuya ulaşılamadı")
-                }
-            }
-
-            override fun onResponse(call: Call, response: Response) {
-                val raw = response.body?.string().orEmpty()
-                response.close()
-                runOnUiThread {
-                    if (!response.isSuccessful) {
-                        val errorMessage = try {
-                            JSONObject(raw).optString("error", "istek başarısız")
-                        } catch (_: Exception) {
-                            "istek başarısız"
-                        }
-                        statusText.text = "Sunucu hatası (" + response.code + "): " + errorMessage
-                        return@runOnUiThread
+        try {
+            http.newCall(requestBuilder.build()).enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    runOnUiThread {
+                        isRequestInProgress = false
+                        statusText.text = "Bağlantı hatası: " + (e.message ?: "sunucuya ulaşılamadı") +
+                            " • Son isteği tekrar deneyebilirsin."
                     }
-                    try {
-                        val json = JSONObject(raw)
-                        val answer = json.optString("reply", "").trim()
-                        if (answer.isEmpty()) {
-                            statusText.text = "Sunucudan boş yanıt geldi."
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val responseCode = response.code
+                    val successful = response.isSuccessful
+                    val raw = response.body?.string().orEmpty()
+                    response.close()
+                    runOnUiThread {
+                        isRequestInProgress = false
+                        if (!successful) {
+                            val errorMessage = try {
+                                JSONObject(raw).optString("error", "istek başarısız")
+                            } catch (_: Exception) {
+                                "Sunucu geçerli bir hata yanıtı döndürmedi."
+                            }
+                            statusText.text = "Sunucu hatası ($responseCode): $errorMessage • Tekrar deneyebilirsin."
                             return@runOnUiThread
                         }
-                        conversation.add(JSONObject().put("role", "assistant").put("content", answer))
-                        while (conversation.size > 100) conversation.removeAt(0)
-                        persistConversation()
-                        renderConversation()
-                        val providerName = json.optString("provider", "")
-                        val modelName = json.optString("model", "")
-                        statusText.text = if (providerName.isNotBlank()) {
-                            "Yanıt hazır • " + providerName + if (modelName.isNotBlank()) " / " + modelName else ""
-                        } else "Yanıt hazır."
-                        tts?.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "skydive_reply")
-                    } catch (e: Exception) {
-                        statusText.text = "Yanıt okunamadı: " + (e.message ?: "JSON hatası")
+                        try {
+                            val json = JSONObject(raw)
+                            val answer = json.optString("reply", "").trim()
+                            if (answer.isEmpty()) {
+                                statusText.text = "Sunucudan boş yanıt geldi. Son isteği tekrar deneyebilirsin."
+                                return@runOnUiThread
+                            }
+                            conversation.add(JSONObject().put("role", "assistant").put("content", answer))
+                            while (conversation.size > 100) conversation.removeAt(0)
+                            persistConversation()
+                            renderConversation()
+                            val providerName = json.optString("provider", "")
+                            val modelName = json.optString("model", "")
+                            statusText.text = if (providerName.isNotBlank()) {
+                                "Yanıt hazır • " + providerName + if (modelName.isNotBlank()) " / " + modelName else ""
+                            } else "Yanıt hazır."
+                            tts?.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "skydive_reply")
+                        } catch (e: Exception) {
+                            statusText.text = "Yanıt okunamadı: " + (e.message ?: "JSON hatası") +
+                                " • Son isteği tekrar deneyebilirsin."
+                        }
                     }
                 }
-            }
-        })
+            })
+        } catch (e: Exception) {
+            isRequestInProgress = false
+            statusText.text = "İstek başlatılamadı: " + (e.message ?: "bilinmeyen hata")
+        }
     }
 
     override fun onRequestPermissionsResult(
