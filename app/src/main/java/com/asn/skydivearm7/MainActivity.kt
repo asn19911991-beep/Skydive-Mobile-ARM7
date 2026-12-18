@@ -165,7 +165,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         addLabel(root, "YAPAY ZEKÂ SAĞLAYICISI")
         providerSpinner = Spinner(this).apply {
-            val choices = listOf("Otomatik (yedekli)", "Gemini", "NVIDIA", "Groq", "OpenRouter", "OpenAI")
+            val choices = listOf("Otomatik (yedekli)", "Gemini", "NVIDIA", "Groq", "OpenRouter", "OpenAI", "DeepSeek", "Claude")
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, choices)
             setBackgroundColor(0xFF18263A.toInt())
         }
@@ -823,6 +823,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             3 -> "groq"
             4 -> "openrouter"
             5 -> "openai"
+            6 -> "deepseek"
+            7 -> "claude"
             else -> "auto"
         }
         val history = JSONArray()
