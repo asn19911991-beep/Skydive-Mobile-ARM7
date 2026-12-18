@@ -1246,6 +1246,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun retryLastRequest() {
+        if (isRequestInProgress) {
+            statusText.text = "Mevcut yanıt tamamlanmadan tekrar deneme başlatılamaz."
+            return
+        }
         if (lastRequestMessage.isBlank()) {
             statusText.text = "Tekrar denenecek bir istek yok."
             return
