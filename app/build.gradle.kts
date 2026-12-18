@@ -9,11 +9,11 @@ android {
     packaging.jniLibs.keepDebugSymbols += "**/*.so"
     defaultConfig {
         applicationId = "inc.fun.joyride"
-        minSdk = 33
+        minSdk = 28
         targetSdk = 37
         versionCode = 25
         versionName = "0.1.24"
-        ndk { abiFilters += "arm64-v8a" }
+        ndk { abiFilters += "armeabi-v7a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     sourceSets.named("main") {
