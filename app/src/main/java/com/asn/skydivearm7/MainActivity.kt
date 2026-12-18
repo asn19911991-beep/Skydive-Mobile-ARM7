@@ -86,187 +86,253 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun buildInterface() {
-        val scroll = ScrollView(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 22, 18, 24)
-            setBackgroundColor(0xFF080F1B.toInt())
+            setPadding(16, 18, 16, 12)
+            setBackgroundColor(0xFF070D18.toInt())
         }
 
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val title = TextView(this).apply {
             text = "SKYDIVE"
-            textSize = 29f
-            letterSpacing = 0.10f
+            textSize = 27f
+            letterSpacing = 0.13f
             setTypeface(null, android.graphics.Typeface.BOLD)
             setTextColor(0xFFF3F7FF.toInt())
-            gravity = Gravity.CENTER_VERTICAL
         }
         val subtitle = TextView(this).apply {
-            text = "MOBILE AI WORKSPACE  •  ARMv7"
-            textSize = 11f
+            text = "AI WORKSPACE  /  ARMv7"
+            textSize = 10f
             letterSpacing = 0.12f
-            setTextColor(0xFF8FA3BF.toInt())
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 3, 0, 18)
+            setTextColor(0xFF8295B3.toInt())
         }
+        brand.addView(title)
+        brand.addView(subtitle)
+        header.addView(brand, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val version = TextView(this).apply {
+            text = "MOBILE"
+            textSize = 10f
+            letterSpacing = 0.08f
+            setTextColor(0xFF6FE3D0.toInt())
+            setPadding(10, 7, 10, 7)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF12302F.toInt())
+                cornerRadius = 24f
+            }
+        }
+        header.addView(version)
+        root.addView(header, matchWidth())
 
         statusText = TextView(this).apply {
             text = "●  HAZIR  •  Sunucu bağlantısını kontrol et"
-            textSize = 13f
-            setTextColor(0xFF8EE6C2.toInt())
-            setPadding(14, 13, 14, 13)
-            setBackgroundColor(0xFF102A2B.toInt())
+            textSize = 12f
+            setTextColor(0xFF9AE8CF.toInt())
+            setPadding(14, 12, 14, 12)
+            background = panelBackground(0xFF102A2B.toInt())
         }
-
-        root.addView(title)
-        root.addView(subtitle)
         root.addView(statusText, matchWidth())
 
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(4, 4, 4, 4)
+            background = panelBackground(0xFF101B2B.toInt())
+        }
+        val pageScroll = ScrollView(this).apply { isFillViewport = true }
+        val pageHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val chatPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(2, 12, 2, 20) }
+        val toolsPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(2, 12, 2, 20) }
+        val settingsPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(2, 12, 2, 20) }
+
+        fun navButton(label: String, page: Int): Button = Button(this).apply {
+            text = label
+            textSize = 11f
+            isAllCaps = false
+            minHeight = 44
+            setTextColor(0xFFEAF3FF.toInt())
+            background = panelBackground(0xFF1A2B42.toInt())
+            setOnClickListener {
+                chatPage.visibility = if (page == 0) android.view.View.VISIBLE else android.view.View.GONE
+                toolsPage.visibility = if (page == 1) android.view.View.VISIBLE else android.view.View.GONE
+                settingsPage.visibility = if (page == 2) android.view.View.VISIBLE else android.view.View.GONE
+                statusText.text = when (page) {
+                    0 -> "●  SOHBET  •  AI çalışma alanı"
+                    1 -> "●  ARAÇLAR  •  Linux ve sunucu"
+                    else -> "●  AYARLAR  •  Bağlantı ve modeller"
+                }
+            }
+        }
+        nav.addView(navButton("✦  SOHBET", 0), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        nav.addView(navButton("▣  ARAÇLAR", 1), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        nav.addView(navButton("⚙  AYARLAR", 2), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(nav, matchWidth())
+
+        // Chat workspace
+        val chatActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val newChatButton = makeButton("+ Yeni sohbet")
+        newChatButton.setOnClickListener { startNewChat() }
+        val historyButton = makeButton("Sohbet geçmişi")
+        historyButton.setOnClickListener { showChatHistory() }
+        chatActions.addView(newChatButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 5 })
+        chatActions.addView(historyButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 5 })
+        chatPage.addView(chatActions, matchWidth())
+
+        addLabel(chatPage, "MODEL SAĞLAYICISI")
+        providerSpinner = Spinner(this).apply {
+            val choices = listOf("Otomatik (yedekli)", "Gemini", "NVIDIA", "Groq", "OpenRouter", "OpenAI", "DeepSeek", "Claude")
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, choices)
+            setPadding(10, 8, 10, 8)
+            background = panelBackground(0xFF17263A.toInt())
+        }
+        chatPage.addView(providerSpinner, matchWidth())
+
+        addLabel(chatPage, "MESAJIN")
+        messageField = EditText(this).apply {
+            hint = "Bir şey sor… Kod yaz, açıkla veya fikir üret."
+            minLines = 3
+            maxLines = 6
+            gravity = Gravity.TOP
+            textSize = 16f
+            setTextColor(0xFFF5F8FF.toInt())
+            setHintTextColor(0xFF8295B3.toInt())
+            background = panelBackground(0xFF142237.toInt())
+            setPadding(14, 13, 14, 13)
+        }
+        chatPage.addView(messageField, matchWidth())
+
+        val quickTools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("Özetle", "Kodu açıkla", "Planla").forEach { label ->
+            val quick = makeButton(label)
+            quick.textSize = 10f
+            quickTools.addView(quick, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 4 })
+            quick.setOnClickListener {
+                val prefix = when (label) {
+                    "Özetle" -> "Aşağıdaki konuyu kısa ve anlaşılır şekilde özetle: "
+                    "Kodu açıkla" -> "Aşağıdaki kodu açıkla ve olası sorunları belirt: "
+                    else -> "Bu işi güvenli ve uygulanabilir adımlara bölerek planla: "
+                }
+                messageField.setText(prefix)
+                messageField.setSelection(messageField.text.length)
+                messageField.requestFocus()
+            }
+        }
+        chatPage.addView(quickTools, matchWidth())
+
+        val sendButton = makeButton("➤  MESAJI GÖNDER")
+        sendButton.setOnClickListener {
+            saveSettings()
+            val message = messageField.text.toString().trim()
+            if (message.isNotEmpty()) sendToBackend(message, null) else statusText.text = "Önce bir mesaj yaz."
+        }
+        chatPage.addView(sendButton, matchWidth())
+
+        val chatTools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val voiceButton = makeButton("🎙 Ses")
+        voiceButton.setOnClickListener { startVoiceInput() }
+        val fileButton = makeButton("＋ Dosya")
+        fileButton.setOnClickListener { openDocumentPicker() }
+        chatTools.addView(voiceButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 4 })
+        chatTools.addView(fileButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 4 })
+        chatPage.addView(chatTools, matchWidth())
+
+        val screenButton = makeButton("▣  EKRANI ANALİZ ET")
+        screenButton.setOnClickListener { requestScreenAnalysis() }
+        chatPage.addView(screenButton, matchWidth())
+        val retryButton = makeButton("↻  SON İSTEĞİ TEKRAR DENE")
+        retryButton.setOnClickListener { retryLastRequest() }
+        chatPage.addView(retryButton, matchWidth())
+
+        addLabel(chatPage, "SOHBET")
+        chatContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(2, 4, 2, 12)
+        }
+        chatPage.addView(chatContainer, matchWidth())
+
+        // System and Linux tools
+        addLabel(toolsPage, "SUNUCU")
         val connectionButton = makeButton("●  SUNUCU BAĞLANTISINI KONTROL ET")
         connectionButton.setOnClickListener { saveSettings(); checkConnection() }
-        root.addView(connectionButton, matchWidth())
-
+        toolsPage.addView(connectionButton, matchWidth())
         val systemButton = makeButton("▦  SUNUCU SİSTEM DURUMU")
         systemButton.setOnClickListener { saveSettings(); checkSystemStatus() }
-        root.addView(systemButton, matchWidth())
-
+        toolsPage.addView(systemButton, matchWidth())
         val linuxButton = makeButton("▣  LINUX MAKİNESİ DURUMU")
         linuxButton.setOnClickListener { saveSettings(); checkLinuxStatus() }
-        root.addView(linuxButton, matchWidth())
-
+        toolsPage.addView(linuxButton, matchWidth())
         val terminalButton = makeButton("⌘  LINUX GÜVENLİ TERMİNAL")
         terminalButton.setOnClickListener { saveSettings(); showSafeTerminal() }
-        root.addView(terminalButton, matchWidth())
-
-        val chatActions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        toolsPage.addView(terminalButton, matchWidth())
+        val stopButton = makeButton("EKRAN YAKALAMAYI DURDUR")
+        stopButton.setOnClickListener {
+            cleanupScreenCapture()
+            statusText.text = "Ekran yakalama durduruldu."
         }
-        val newChatButton = makeButton("+ YENİ SOHBET")
-        newChatButton.setOnClickListener { startNewChat() }
-        val historyButton = makeButton("☷ SOHBETLER")
-        historyButton.setOnClickListener { showChatHistory() }
-        chatActions.addView(newChatButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 6 })
-        chatActions.addView(historyButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 6 })
-        root.addView(chatActions, matchWidth())
+        toolsPage.addView(stopButton, matchWidth())
+        val toolNote = TextView(this).apply {
+            text = "Terminal yalnızca izin verilen salt-okunur sistem komutlarını çalıştırır. Linux ajanı çevrim içi olmalıdır."
+            textSize = 12f
+            setTextColor(0xFF91A4BF.toInt())
+            setPadding(12, 14, 12, 14)
+            background = panelBackground(0xFF111D2E.toInt())
+        }
+        toolsPage.addView(toolNote, matchWidth())
 
-        addLabel(root, "AI SUNUCU ADRESİ")
+        // Connection settings
+        addLabel(settingsPage, "BACKEND ADRESİ")
         endpointField = EditText(this).apply {
             hint = "https://sunucu-adresin"
             setSingleLine(true)
             textSize = 14f
             setTextColor(0xFFFFFFFF.toInt())
             setHintTextColor(0xFF8394AC.toInt())
-            setBackgroundColor(0xFF18263A.toInt())
-            setPadding(12, 10, 12, 10)
+            background = panelBackground(0xFF142237.toInt())
+            setPadding(14, 12, 14, 12)
         }
-        root.addView(endpointField, matchWidth())
-
-        addLabel(root, "UYGULAMA ERİŞİM KODU (İSTEĞE BAĞLI)")
+        settingsPage.addView(endpointField, matchWidth())
+        addLabel(settingsPage, "UYGULAMA ERİŞİM KODU")
         accessTokenField = EditText(this).apply {
-            hint = "Backend'de kod ayarladıysan gir"
+            hint = "Erişim kodu (varsa)"
             setSingleLine(true)
             textSize = 14f
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             setTextColor(0xFFFFFFFF.toInt())
             setHintTextColor(0xFF8394AC.toInt())
-            setBackgroundColor(0xFF18263A.toInt())
-            setPadding(12, 10, 12, 10)
+            background = panelBackground(0xFF142237.toInt())
+            setPadding(14, 12, 14, 12)
         }
-        root.addView(accessTokenField, matchWidth())
-
-        addLabel(root, "YAPAY ZEKÂ SAĞLAYICISI")
-        providerSpinner = Spinner(this).apply {
-            val choices = listOf("Otomatik (yedekli)", "Gemini", "NVIDIA", "Groq", "OpenRouter", "OpenAI", "DeepSeek", "Claude")
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, choices)
-            setBackgroundColor(0xFF18263A.toInt())
-        }
-        root.addView(providerSpinner, matchWidth())
-
-        addLabel(root, "NASIL YARDIMCI OLABİLİRİM?")
-        messageField = EditText(this).apply {
-            hint = "Bir şey sor… Kod yaz, açıkla veya fikir üret."
-            minLines = 3
-            maxLines = 5
-            gravity = Gravity.TOP
-            textSize = 16f
-            setTextColor(0xFFFFFFFF.toInt())
-            setHintTextColor(0xFF8394AC.toInt())
-            setBackgroundColor(0xFF18263A.toInt())
-            setPadding(12, 12, 12, 12)
-        }
-        root.addView(messageField, matchWidth())
-
-        val quickTools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("Özetle", "Kodu açıkla", "Adım adım planla").forEach { label ->
-            val quick = makeButton(label)
-            quick.textSize = 11f
-            quick.setOnClickListener {
-                val prefix = when (label) {
-                    "Özetle" -> "Aşağıdaki konuyu kısa ve anlaşılır şekilde özetle: "
-                    "Kodu açıkla" -> "Aşağıdaki kodu satır satır açıkla, olası sorunları belirt: "
-                    else -> "Bu işi güvenli ve uygulanabilir adımlara bölerek planla: "
-                }
-                messageField.setText(prefix)
-                messageField.setSelection(messageField.text.length)
-                messageField.requestFocus()
-                statusText.text = "Hızlı araç hazır: " + label
-            }
-            quickTools.addView(quick, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                rightMargin = 4
-            })
-        }
-        root.addView(quickTools, matchWidth())
-
-        val sendButton = makeButton("MESAJI GÖNDER")
-        sendButton.setOnClickListener {
-            saveSettings()
-            val message = messageField.text.toString().trim()
-            if (message.isNotEmpty()) sendToBackend(message, null)
-                else statusText.text = "Önce bir mesaj yaz."
-        }
-
-        val retryButton = makeButton("↻  SON İSTEĞİ TEKRAR DENE")
-        retryButton.setOnClickListener { retryLastRequest() }
-
-        val voiceButton = makeButton("🎙  KONUŞARAK SOR")
-        voiceButton.setOnClickListener { startVoiceInput() }
-
-        val fileButton = makeButton("＋  DOSYA / GÖRSEL EKLE")
-        fileButton.setOnClickListener { openDocumentPicker() }
-
-        val screenButton = makeButton("▣  EKRANI ANALİZ ET")
-        screenButton.setOnClickListener { requestScreenAnalysis() }
-
-        val stopButton = makeButton("EKRAN İZNİNİ / OTURUMU DURDUR")
-        stopButton.setOnClickListener {
-            cleanupScreenCapture()
-            statusText.text = "Ekran yakalama durduruldu."
-        }
-
-        chatContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(2, 4, 2, 12)
-        }
-
-        val note = TextView(this).apply {
-            text = "Gizlilik: Ekran görüntüsü yalnızca sen EKRANI ANALİZ ET dediğinde alınır ve backend'e gönderilir. Sürekli kayıt yapılmaz. Mesaj ve görüntü, seçtiğin AI sunucusuna iletilir."
+        settingsPage.addView(accessTokenField, matchWidth())
+        val saveButton = makeButton("AYARLARI KAYDET")
+        saveButton.setOnClickListener { saveSettings(); statusText.text = "Ayarlar bu cihaza kaydedildi." }
+        settingsPage.addView(saveButton, matchWidth())
+        val privacyNote = TextView(this).apply {
+            text = "Güvenlik: API sağlayıcı anahtarlarını APK içine yazma. Anahtarlar sunucu ortam değişkenlerinde tutulmalıdır. Ekran görüntüsü yalnızca sen istediğinde paylaşılır."
             textSize = 12f
-            setTextColor(0xFF9AAAC0.toInt())
-            setPadding(2, 18, 2, 8)
+            setTextColor(0xFF91A4BF.toInt())
+            setPadding(12, 14, 12, 14)
+            background = panelBackground(0xFF111D2E.toInt())
         }
+        settingsPage.addView(privacyNote, matchWidth())
 
-        root.addView(sendButton, matchWidth())
-        root.addView(retryButton, matchWidth())
-        root.addView(voiceButton, matchWidth())
-        root.addView(fileButton, matchWidth())
-        root.addView(screenButton, matchWidth())
-        root.addView(stopButton, matchWidth())
-        addLabel(root, "SOHBET GEÇMİŞİ")
-        root.addView(chatContainer, matchWidth())
-        root.addView(note, matchWidth())
-        scroll.addView(root)
-        setContentView(scroll)
+        pageHost.addView(chatPage, matchWidth())
+        pageHost.addView(toolsPage, matchWidth())
+        pageHost.addView(settingsPage, matchWidth())
+        toolsPage.visibility = android.view.View.GONE
+        settingsPage.visibility = android.view.View.GONE
+        pageScroll.addView(pageHost)
+        root.addView(pageScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        setContentView(root)
+    }
+
+    private fun panelBackground(color: Int): android.graphics.drawable.GradientDrawable {
+        return android.graphics.drawable.GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = 18f
+            setStroke(1, 0xFF24364F.toInt())
+        }
     }
 
     private fun addLabel(parent: LinearLayout, text: String) {
