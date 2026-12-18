@@ -4,95 +4,500 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.media.projection.MediaProjectionManager
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.Image
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.os.Bundle
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import android.util.Base64
 import android.view.Gravity
+import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 
-class MainActivity : Activity() {
-    private lateinit var statusText: TextView
+class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val screenCaptureRequest = 4101
     private val audioPermissionRequest = 4102
+    private val voiceInputRequest = 4103
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .callTimeout(100, TimeUnit.SECONDS)
+        .build()
+
+    private val conversation = mutableListOf<JSONObject>()
+    private var tts: TextToSpeech? = null
+    private var pendingMessage = ""
+
+    private var screenProjection: MediaProjection? = null
+    private var screenReader: ImageReader? = null
+    private var screenDisplay: VirtualDisplay? = null
+
+    private lateinit var endpointField: EditText
+    private lateinit var accessTokenField: EditText
+    private lateinit var messageField: EditText
+    private lateinit var statusText: TextView
+    private lateinit var replyText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        tts = TextToSpeech(this, this)
+        buildInterface()
+        loadSettings()
+    }
 
+    private fun buildInterface() {
+        val scroll = ScrollView(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(28, 48, 28, 28)
+            setPadding(22, 28, 22, 28)
+            setBackgroundColor(0xFF0B1220.toInt())
         }
 
         val title = TextView(this).apply {
             text = "SKYDIVE MOBILE"
             textSize = 26f
+            setTextColor(0xFFFFFFFF.toInt())
             gravity = Gravity.CENTER
         }
         val subtitle = TextView(this).apply {
-            text = "ARMv7 • Galaxy J7 Prime 2"
-            textSize = 14f
+            text = "VOICE • SCREEN VISION • AI"
+            textSize = 12f
+            letterSpacing = 0.16f
+            setTextColor(0xFF8FA3BF.toInt())
             gravity = Gravity.CENTER
-            setPadding(0, 10, 0, 28)
+            setPadding(0, 8, 0, 22)
         }
+
         statusText = TextView(this).apply {
-            text = "Hazır. Özellikleri kullanmak için izin ver."
+            text = "Hazır. Önce güvenli backend adresini ayarla."
+            textSize = 14f
+            setTextColor(0xFF8EE6C2.toInt())
+            setPadding(14, 14, 14, 14)
+            setBackgroundColor(0xFF142238.toInt())
+        }
+
+        addLabel(root, "AI SUNUCU ADRESİ")
+        endpointField = EditText(this).apply {
+            hint = "https://sunucu-adresin"
+            setSingleLine(true)
+            textSize = 14f
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFF8394AC.toInt())
+            setBackgroundColor(0xFF18263A.toInt())
+            setPadding(12, 10, 12, 10)
+        }
+        root.addView(endpointField, matchWidth())
+
+        addLabel(root, "UYGULAMA ERİŞİM KODU (İSTEĞE BAĞLI)")
+        accessTokenField = EditText(this).apply {
+            hint = "Backend'de kod ayarladıysan gir"
+            setSingleLine(true)
+            textSize = 14f
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFF8394AC.toInt())
+            setBackgroundColor(0xFF18263A.toInt())
+            setPadding(12, 10, 12, 10)
+        }
+        root.addView(accessTokenField, matchWidth())
+
+        addLabel(root, "NE YAPMAMI İSTİYORSUN?")
+        messageField = EditText(this).apply {
+            hint = "Örn. Bu ekranda ne olduğunu açıkla..."
+            minLines = 3
+            maxLines = 5
+            gravity = Gravity.TOP
             textSize = 16f
-            gravity = Gravity.CENTER
-            setPadding(0, 12, 0, 24)
+            setTextColor(0xFFFFFFFF.toInt())
+            setHintTextColor(0xFF8394AC.toInt())
+            setBackgroundColor(0xFF18263A.toInt())
+            setPadding(12, 12, 12, 12)
         }
-        val audioButton = Button(this).apply {
-            text = "Mikrofon iznini etkinleştir"
-            setOnClickListener { requestAudioPermission() }
+        root.addView(messageField, matchWidth())
+
+        val sendButton = makeButton("MESAJI GÖNDER")
+        sendButton.setOnClickListener {
+            saveSettings()
+            val message = messageField.text.toString().trim()
+            if (message.isNotEmpty()) sendToBackend(message, null)
+                else statusText.text = "Önce bir mesaj yaz."
         }
-        val screenButton = Button(this).apply {
-            text = "Ekran paylaşımını başlat"
-            setOnClickListener { requestScreenCapture() }
+
+        val voiceButton = makeButton("🎙  KONUŞARAK SOR")
+        voiceButton.setOnClickListener { startVoiceInput() }
+
+        val screenButton = makeButton("▣  EKRANI ANALİZ ET")
+        screenButton.setOnClickListener { requestScreenAnalysis() }
+
+        val stopButton = makeButton("EKRAN İZNİNİ / OTURUMU DURDUR")
+        stopButton.setOnClickListener {
+            cleanupScreenCapture()
+            statusText.text = "Ekran yakalama durduruldu."
         }
-        val info = TextView(this).apply {
-            text = "Not: Bu ilk geliştirme sürümüdür. Ekran paylaşımı için Android'in sistem onayı gerekir. Henüz Skydive sunucusuna bağlanmaz ve uygulamaları otomatik kontrol etmez."
-            textSize = 13f
-            setPadding(0, 28, 0, 0)
+
+        addLabel(root, "ASİSTAN YANITI")
+        replyText = TextView(this).apply {
+            text = "Yanıtlar burada görünecek."
+            textSize = 16f
+            setTextColor(0xFFEAF1FA.toInt())
+            setPadding(14, 16, 14, 16)
+            setBackgroundColor(0xFF142238.toInt())
+            minHeight = 120
+            textIsSelectable = true
+        }
+
+        val note = TextView(this).apply {
+            text = "Gizlilik: Ekran görüntüsü yalnızca sen EKRANI ANALİZ ET dediğinde alınır ve backend'e gönderilir. Sürekli kayıt yapılmaz. Mesaj ve görüntü, seçtiğin AI sunucusuna iletilir."
+            textSize = 12f
+            setTextColor(0xFF9AAAC0.toInt())
+            setPadding(2, 18, 2, 8)
         }
 
         root.addView(title)
         root.addView(subtitle)
-        root.addView(statusText)
-        root.addView(audioButton)
-        root.addView(screenButton)
-        root.addView(info)
-        setContentView(root)
+        root.addView(statusText, matchWidth())
+        root.addView(sendButton, matchWidth())
+        root.addView(voiceButton, matchWidth())
+        root.addView(screenButton, matchWidth())
+        root.addView(stopButton, matchWidth())
+        root.addView(replyText, matchWidth())
+        root.addView(note, matchWidth())
+        scroll.addView(root)
+        setContentView(scroll)
     }
 
-    private fun requestAudioPermission() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-            == PackageManager.PERMISSION_GRANTED) {
-            statusText.text = "Mikrofon izni zaten verilmiş."
-        } else {
+    private fun addLabel(parent: LinearLayout, text: String) {
+        parent.addView(TextView(this).apply {
+            this.text = text
+            textSize = 11f
+            letterSpacing = 0.08f
+            setTextColor(0xFF8FA3BF.toInt())
+            setPadding(0, 18, 0, 7)
+        })
+    }
+
+    private fun makeButton(textValue: String): Button {
+        return Button(this).apply {
+            text = textValue
+            textSize = 13f
+            isAllCaps = false
+            setTextColor(0xFFFFFFFF.toInt())
+            setBackgroundColor(0xFF245B83.toInt())
+            setPadding(10, 8, 10, 8)
+        }
+    }
+
+    private fun matchWidth(): LinearLayout.LayoutParams {
+        return LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            bottomMargin = 10
+        }
+    }
+
+    private fun loadSettings() {
+        val prefs = getSharedPreferences("skydive_mobile", Context.MODE_PRIVATE)
+        endpointField.setText(prefs.getString("endpoint", ""))
+        accessTokenField.setText(prefs.getString("access_token", ""))
+    }
+
+    private fun saveSettings() {
+        getSharedPreferences("skydive_mobile", Context.MODE_PRIVATE).edit()
+            .putString("endpoint", endpointField.text.toString().trim())
+            .putString("access_token", accessTokenField.text.toString().trim())
+            .apply()
+    }
+
+    private fun startVoiceInput() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED) {
             requestPermissions(
                 arrayOf(Manifest.permission.RECORD_AUDIO),
                 audioPermissionRequest
             )
+            return
+        }
+        launchSpeechRecognizer()
+    }
+
+    private fun launchSpeechRecognizer() {
+        try {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Skydive Mobile'a konuş")
+            }
+            startActivityForResult(intent, voiceInputRequest)
+        } catch (e: Exception) {
+            statusText.text = "Ses tanıma açılamadı: " + (e.message ?: "bilinmeyen hata")
         }
     }
 
-    private fun requestScreenCapture() {
-        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+    private fun requestScreenAnalysis() {
+        saveSettings()
+        val endpoint = endpointField.text.toString().trim()
+        if (!endpoint.startsWith("https://")) {
+            statusText.text = "Önce https:// ile başlayan backend adresini gir."
+            return
+        }
+        pendingMessage = messageField.text.toString().trim()
+        if (pendingMessage.isEmpty()) {
+            pendingMessage = "Ekranımda ne olduğunu açıkla ve sonraki adımları öner."
+        }
+        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE)
+            as MediaProjectionManager
         startActivityForResult(manager.createScreenCaptureIntent(), screenCaptureRequest)
     }
 
-    @Deprecated("Kept compatible with older Android versions")
+    @Deprecated("Compatible with Android 6.0 and older devices")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == screenCaptureRequest) {
-            statusText.text = if (resultCode == Activity.RESULT_OK && data != null) {
-                "Ekran paylaşım izni verildi. Güvenli aktarım katmanı sonraki aşamada eklenecek."
-            } else {
-                "Ekran paylaşımına izin verilmedi."
+
+        if (requestCode == voiceInputRequest) {
+            if (resultCode == RESULT_OK && data != null) {
+                val matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                val spoken = matches?.firstOrNull()?.trim().orEmpty()
+                if (spoken.isNotEmpty()) {
+                    messageField.setText(spoken)
+                    saveSettings()
+                    sendToBackend(spoken, null)
+                }
             }
+            return
         }
+
+        if (requestCode == screenCaptureRequest) {
+            if (resultCode != RESULT_OK || data == null) {
+                statusText.text = "Ekran paylaşım izni verilmedi."
+                return
+            }
+            beginScreenCapture(resultCode, data)
+        }
+    }
+
+    private fun beginScreenCapture(resultCode: Int, data: Intent) {
+        try {
+            val metrics = resources.displayMetrics
+            val width = metrics.widthPixels
+            val height = metrics.heightPixels
+            val density = metrics.densityDpi
+
+            val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE)
+                as MediaProjectionManager
+            screenProjection = manager.getMediaProjection(resultCode, data)
+            screenReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+            screenDisplay = screenProjection?.createVirtualDisplay(
+                "SkydiveMobileSnapshot",
+                width,
+                height,
+                density,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                screenReader?.surface,
+                null,
+                mainHandler
+            )
+
+            statusText.text = "İzin alındı. Önceki uygulamaya dönülüyor; görüntü yakalanacak."
+            mainHandler.postDelayed({
+                moveTaskToBack(true)
+                mainHandler.postDelayed({ captureScreenWithRetry(0) }, 1400)
+            }, 250)
+        } catch (e: Exception) {
+            cleanupScreenCapture()
+            statusText.text = "Ekran yakalama başlatılamadı: " + (e.message ?: "hata")
+        }
+    }
+
+    private fun captureScreenWithRetry(attempt: Int) {
+        val image = try {
+            screenReader?.acquireLatestImage()
+        } catch (_: Exception) {
+            null
+        }
+
+        if (image == null) {
+            if (attempt < 5) {
+                mainHandler.postDelayed({ captureScreenWithRetry(attempt + 1) }, 350)
+            } else {
+                cleanupScreenCapture()
+                statusText.text = "Ekran görüntüsü alınamadı. Yeniden deneyebilirsin."
+            }
+            return
+        }
+
+        try {
+            val dataUrl = imageToDataUrl(image)
+            cleanupScreenCapture()
+            if (dataUrl == null) {
+                statusText.text = "Ekran görüntüsü işlenemedi."
+            } else {
+                sendToBackend(pendingMessage, dataUrl)
+            }
+        } catch (e: Exception) {
+            cleanupScreenCapture()
+            statusText.text = "Görüntü işlenemedi: " + (e.message ?: "hata")
+        } finally {
+            image.close()
+        }
+    }
+
+    private fun imageToDataUrl(image: Image): String? {
+        val plane = image.planes.firstOrNull() ?: return null
+        val buffer: ByteBuffer = plane.buffer
+        val width = image.width
+        val height = image.height
+        val pixelStride = plane.pixelStride
+        val rowStride = plane.rowStride
+        val rowPadding = rowStride - pixelStride * width
+        val paddedWidth = width + rowPadding / pixelStride
+
+        val paddedBitmap = Bitmap.createBitmap(
+            paddedWidth, height, Bitmap.Config.ARGB_8888
+        )
+        buffer.rewind()
+        paddedBitmap.copyPixelsFromBuffer(buffer)
+
+        val croppedBitmap = if (paddedWidth != width) {
+            val crop = Bitmap.createBitmap(paddedBitmap, 0, 0, width, height)
+            paddedBitmap.recycle()
+            crop
+        } else {
+            paddedBitmap
+        }
+
+        val maxSide = 1280
+        val largest = maxOf(croppedBitmap.width, croppedBitmap.height)
+        val finalBitmap = if (largest > maxSide) {
+            val ratio = maxSide.toFloat() / largest.toFloat()
+            Bitmap.createScaledBitmap(
+                croppedBitmap,
+                (croppedBitmap.width * ratio).toInt().coerceAtLeast(1),
+                (croppedBitmap.height * ratio).toInt().coerceAtLeast(1),
+                true
+            ).also { if (it !== croppedBitmap) croppedBitmap.recycle() }
+        } else {
+            croppedBitmap
+        }
+
+        val output = ByteArrayOutputStream()
+        finalBitmap.compress(Bitmap.CompressFormat.JPEG, 68, output)
+        finalBitmap.recycle()
+        val encoded = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+        output.close()
+        return "data:image/jpeg;base64," + encoded
+    }
+
+    private fun cleanupScreenCapture() {
+        try { screenDisplay?.release() } catch (_: Exception) {}
+        try { screenReader?.close() } catch (_: Exception) {}
+        try { screenProjection?.stop() } catch (_: Exception) {}
+        screenDisplay = null
+        screenReader = null
+        screenProjection = null
+    }
+
+    private fun sendToBackend(message: String, imageDataUrl: String?) {
+        saveSettings()
+        val baseUrl = endpointField.text.toString().trim().trimEnd('/')
+        if (!baseUrl.startsWith("https://")) {
+            statusText.text = "Backend adresi https:// ile başlamalı."
+            return
+        }
+        if (message.isBlank()) {
+            statusText.text = "Mesaj boş olamaz."
+            return
+        }
+
+        statusText.text = "AI düşünüyor..."
+        val payload = JSONObject().put("message", message)
+        val history = JSONArray()
+        conversation.takeLast(8).forEach { history.put(it) }
+        payload.put("history", history)
+        if (!imageDataUrl.isNullOrBlank()) {
+            payload.put("image_data_url", imageDataUrl)
+        }
+
+        val body = payload.toString().toRequestBody(
+            "application/json; charset=utf-8".toMediaType()
+        )
+        val requestBuilder = Request.Builder()
+            .url(baseUrl + "/v1/assistant/respond")
+            .post(body)
+        val accessToken = accessTokenField.text.toString().trim()
+        if (accessToken.isNotEmpty()) {
+            requestBuilder.header("x-app-token", accessToken)
+        }
+
+        http.newCall(requestBuilder.build()).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                runOnUiThread {
+                    statusText.text = "Bağlantı hatası: " + (e.message ?: "sunucuya ulaşılamadı")
+                }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val raw = response.body?.string().orEmpty()
+                response.close()
+                runOnUiThread {
+                    if (!response.isSuccessful) {
+                        statusText.text = "Sunucu hatası (" + response.code + "): " +
+                            try { JSONObject(raw).optString("error", "istek başarısız") }
+                            catch (_: Exception) { "istek başarısız" }
+                        return@runOnUiThread
+                    }
+                    try {
+                        val json = JSONObject(raw)
+                        val answer = json.optString("reply", "").trim()
+                        if (answer.isEmpty()) {
+                            statusText.text = "Sunucudan boş yanıt geldi."
+                            return@runOnUiThread
+                        }
+                        conversation.add(JSONObject().put("role", "user").put("content", message))
+                        conversation.add(JSONObject().put("role", "assistant").put("content", answer))
+                        while (conversation.size > 12) conversation.removeAt(0)
+                        replyText.text = answer
+                        statusText.text = "Yanıt hazır."
+                        tts?.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "skydive_reply")
+                    } catch (e: Exception) {
+                        statusText.text = "Yanıt okunamadı: " + (e.message ?: "JSON hatası")
+                    }
+                }
+            }
+        })
     }
 
     override fun onRequestPermissionsResult(
@@ -102,12 +507,25 @@ class MainActivity : Activity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == audioPermissionRequest) {
-            statusText.text = if (grantResults.isNotEmpty() &&
+            if (grantResults.isNotEmpty() &&
                 grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                "Mikrofon izni verildi."
+                launchSpeechRecognizer()
             } else {
-                "Mikrofon izni verilmedi."
+                statusText.text = "Sesli kullanım için mikrofon izni gerekli."
             }
         }
+    }
+
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            tts?.language = Locale("tr", "TR")
+        }
+    }
+
+    override fun onDestroy() {
+        cleanupScreenCapture()
+        tts?.stop()
+        tts?.shutdown()
+        super.onDestroy()
     }
 }
