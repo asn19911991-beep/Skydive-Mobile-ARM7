@@ -253,6 +253,52 @@ app.post("/v1/linux/heartbeat", (req, res) => {
   return res.json({ ok: true, receivedAt: latestLinuxStatus.receivedAt });
 });
 
+
+const terminalCommands = new Set(["pwd", "whoami", "date", "uname", "uptime", "df", "free"]);
+const terminalQueue = [];
+const terminalResults = new Map();
+
+app.post("/v1/linux/terminal/command", requireAppToken, (req, res) => {
+  const command = req.body?.command;
+  if (typeof command !== "string" || !terminalCommands.has(command)) {
+    return res.status(400).json({ error: "Bu terminal komutuna izin verilmiyor." });
+  }
+  if (!latestLinuxStatus || Date.now() - latestLinuxStatus.receivedAt > 90000) {
+    return res.status(503).json({ error: "Linux ajanı çevrimdışı." });
+  }
+  if (terminalQueue.length >= 3) return res.status(429).json({ error: "Terminal kuyruğu dolu; sonra tekrar dene." });
+  const requestId = crypto.randomUUID();
+  terminalQueue.push({ requestId, command, createdAt: Date.now() });
+  terminalResults.set(requestId, { status: "pending", createdAt: Date.now() });
+  return res.status(202).json({ requestId, status: "queued" });
+});
+
+app.get("/v1/linux/terminal/next", (req, res) => {
+  if (!validLinuxAgent(req)) return res.status(401).json({ error: "Linux agent token geçersiz." });
+  const item = terminalQueue.shift();
+  if (!item) return res.status(204).end();
+  return res.json(item);
+});
+
+app.post("/v1/linux/terminal/result", (req, res) => {
+  if (!validLinuxAgent(req)) return res.status(401).json({ error: "Linux agent token geçersiz." });
+  const { requestId, output } = req.body || {};
+  if (typeof requestId !== "string" || !terminalResults.has(requestId) ||
+      typeof output !== "string" || output.length > 6000) {
+    return res.status(400).json({ error: "Terminal sonucu geçersiz." });
+  }
+  terminalResults.set(requestId, { status: "done", output: output.slice(0, 6000), completedAt: Date.now() });
+  return res.json({ ok: true });
+});
+
+app.get("/v1/linux/terminal/result/:id", requireAppToken, (req, res) => {
+  const item = terminalResults.get(req.params.id);
+  if (!item) return res.status(404).json({ error: "Terminal isteği bulunamadı." });
+  if (item.status === "pending") return res.status(202).json({ status: "pending" });
+  terminalResults.delete(req.params.id);
+  return res.json({ status: "done", output: item.output });
+});
+
 app.get("/v1/linux/status", requireAppToken, (_req, res) => {
   if (!latestLinuxStatus) return res.status(404).json({ online: false, error: "Henüz Linux ajanından veri alınmadı." });
   const ageSeconds = Math.floor((Date.now() - latestLinuxStatus.receivedAt) / 1000);
