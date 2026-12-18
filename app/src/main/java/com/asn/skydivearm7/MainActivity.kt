@@ -134,6 +134,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         linuxButton.setOnClickListener { saveSettings(); checkLinuxStatus() }
         root.addView(linuxButton, matchWidth())
 
+        val terminalButton = makeButton("⌘  LINUX GÜVENLİ TERMİNAL")
+        terminalButton.setOnClickListener { saveSettings(); showSafeTerminal() }
+        root.addView(terminalButton, matchWidth())
+
         val chatActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -567,6 +571,114 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     } catch (e: Exception) {
                         statusText.text = "Linux durum yanıtı okunamadı: " + (e.message ?: "JSON hatası")
                     }
+                }
+            }
+        })
+    }
+
+
+    private fun showSafeTerminal() {
+        val commands = linkedMapOf(
+            "Çalışma klasörü (pwd)" to "pwd",
+            "Kullanıcı (whoami)" to "whoami",
+            "Tarih (date)" to "date",
+            "Sistem bilgisi (uname)" to "uname",
+            "Çalışma süresi (uptime)" to "uptime",
+            "Disk durumu (df)" to "df",
+            "Bellek durumu (free)" to "free"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("LINUX GÜVENLİ TERMİNAL")
+            .setItems(commands.keys.toTypedArray()) { _, which ->
+                val label = commands.keys.elementAt(which)
+                val command = commands.values.elementAt(which)
+                AlertDialog.Builder(this)
+                    .setTitle("Komut onayı")
+                    .setMessage("Linux makinesinde şu salt-okunur komut çalıştırılsın mı?\n\n$command\n\nDosya değiştirme, silme veya yönetici erişimi yapılmaz.")
+                    .setPositiveButton("ÇALIŞTIR") { _, _ -> runSafeTerminalCommand(command) }
+                    .setNegativeButton("VAZGEÇ", null)
+                    .show()
+            }
+            .setNegativeButton("KAPAT", null)
+            .show()
+    }
+
+    private fun runSafeTerminalCommand(command: String) {
+        val baseUrl = endpointField.text.toString().trim().trimEnd('/')
+        if (!baseUrl.startsWith("https://")) {
+            statusText.text = "Önce HTTPS backend adresini gir."
+            return
+        }
+        val allowed = setOf("pwd", "whoami", "date", "uname", "uptime", "df", "free")
+        if (command !in allowed) {
+            statusText.text = "Bu komuta izin verilmiyor."
+            return
+        }
+        statusText.text = "Komut Linux makinesine gönderiliyor..."
+        val body = JSONObject().put("command", command).toString()
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        val builder = Request.Builder().url(baseUrl + "/v1/linux/terminal/command").post(body)
+        val token = accessTokenField.text.toString().trim()
+        if (token.isNotEmpty()) builder.header("x-app-token", token)
+        http.newCall(builder.build()).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                runOnUiThread { statusText.text = "Terminal isteği gönderilemedi: " + (e.message ?: "bağlantı hatası") }
+            }
+            override fun onResponse(call: Call, response: Response) {
+                val raw = response.body?.string().orEmpty()
+                val code = response.code
+                response.close()
+                if (code !in 200..299) {
+                    runOnUiThread { statusText.text = "Terminal isteği reddedildi • HTTP $code" }
+                    return
+                }
+                val requestId = try { JSONObject(raw).optString("requestId") } catch (_: Exception) { "" }
+                if (requestId.isBlank()) {
+                    runOnUiThread { statusText.text = "Sunucu geçersiz terminal yanıtı verdi." }
+                    return
+                }
+                pollSafeTerminalResult(requestId, 0)
+            }
+        })
+    }
+
+    private fun pollSafeTerminalResult(requestId: String, attempt: Int) {
+        if (attempt >= 30) {
+            runOnUiThread { statusText.text = "Komut sonucu zaman aşımına uğradı. Linux ajanının açık olduğunu kontrol et." }
+            return
+        }
+        val baseUrl = endpointField.text.toString().trim().trimEnd('/')
+        val builder = Request.Builder().url(baseUrl + "/v1/linux/terminal/result/" + requestId).get()
+        val token = accessTokenField.text.toString().trim()
+        if (token.isNotEmpty()) builder.header("x-app-token", token)
+        http.newCall(builder.build()).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                mainHandler.postDelayed({ pollSafeTerminalResult(requestId, attempt + 1) }, 1000)
+            }
+            override fun onResponse(call: Call, response: Response) {
+                val raw = response.body?.string().orEmpty()
+                val code = response.code
+                response.close()
+                if (code == 202) {
+                    mainHandler.postDelayed({ pollSafeTerminalResult(requestId, attempt + 1) }, 1000)
+                    return
+                }
+                if (code !in 200..299) {
+                    runOnUiThread { statusText.text = "Terminal sonucu alınamadı • HTTP $code" }
+                    return
+                }
+                val output = try { JSONObject(raw).optString("output", "Çıktı yok.") } catch (_: Exception) { "Yanıt okunamadı." }
+                runOnUiThread {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("LINUX TERMİNAL ÇIKTISI")
+                        .setMessage(output.take(6000))
+                        .setPositiveButton("KAPAT", null)
+                        .setNeutralButton("KOPYALA") { _, _ ->
+                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Linux terminal", output))
+                        }
+                        .show()
+                    statusText.text = "Terminal komutu tamamlandı."
                 }
             }
         })
