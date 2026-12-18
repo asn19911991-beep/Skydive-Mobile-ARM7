@@ -50,7 +50,9 @@ class MainActivity : ComponentActivity() {
     private val controlsWait = ControlsWait()
     private val main = Handler(Looper.getMainLooper())
     private val reconnectTimeout = Runnable { refresh() }
-    private val back = object : OnBackPressedCallback(false) {\n        override fun handleOnBackPressed() { goBack() }\n    }
+    private val back = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() { goBack() }
+    }
     private lateinit var container: ScrollView
     private lateinit var pages: FrameLayout
     private val current get() = pages.getChildAt(pages.childCount - 1)
@@ -81,7 +83,8 @@ class MainActivity : ComponentActivity() {
         }
         pages = FrameLayout(this)
         container.addView(pages, MATCH_PARENT, MATCH_PARENT)
-        setContentView(container)\n        onBackPressedDispatcher.addCallback(this, back)
+        setContentView(container)
+        onBackPressedDispatcher.addCallback(this, back)
         unwrapped = state?.getBoolean("unwrapped") == true
         awaitingLogin = state?.getBoolean("awaitingLogin") ?: signing
         accessStep = state?.getString("accessStep")?.let(AccessStep::valueOf) ?: AccessStep.INTRO

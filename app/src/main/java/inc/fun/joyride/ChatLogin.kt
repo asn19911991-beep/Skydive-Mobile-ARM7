@@ -110,9 +110,17 @@ class ChatLogin(context: Context) {
                         val output = socket.getOutputStream()
                         // The Auth Tab consumes this fixed redirect only to close itself.
                         // Never forward the callback parameters to another URI.
-                        val status = if (autoReturn) "302 Found\r\nLocation: $RETURN_SCHEME://complete" else "200 OK"
-                        output.write(("HTTP/1.1 $status\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n" +
-                            "Content-Type: text/plain; charset=utf-8\r\nConnection: close\r\nContent-Length: ${body.size}\r\n\r\n").toByteArray())
+                        val status = if (autoReturn) "302 Found\r
+Location: $RETURN_SCHEME://complete" else "200 OK"
+                        output.write(("HTTP/1.1 $status\r
+Cache-Control: no-store\r
+Referrer-Policy: no-referrer\r
+" +
+                            "Content-Type: text/plain; charset=utf-8\r
+Connection: close\r
+Content-Length: ${body.size}\r
+\r
+").toByteArray())
                         output.write(body)
                     }
                     return code ?: throw Denied()
@@ -148,7 +156,18 @@ class ChatLogin(context: Context) {
             request.outputStream.use { it.write(body.toByteArray()) }
             val status = request.responseCode
             if (status != 200) throw ExchangeFailed(status)
-            val result = request.inputStream.use { input ->\n                val output = java.io.ByteArrayOutputStream()\n                val buffer = ByteArray(8192)\n                var remaining = 131072\n                while (remaining > 0) {\n                    val count = input.read(buffer, 0, minOf(buffer.size, remaining))\n                    if (count < 0) break\n                    output.write(buffer, 0, count)\n                    remaining -= count\n                }\n                JSONObject(String(output.toByteArray(), Charsets.UTF_8))\n            }
+            val result = request.inputStream.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var remaining = 131072
+                while (remaining > 0) {
+                    val count = input.read(buffer, 0, minOf(buffer.size, remaining))
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                    remaining -= count
+                }
+                JSONObject(String(output.toByteArray(), Charsets.UTF_8))
+            }
             val access = result.getString("access_token")
             val auth = JSONObject().put("access_token", access)
                 .put("refresh_token", result.optString("refresh_token").ifEmpty { fields["refresh_token"] })

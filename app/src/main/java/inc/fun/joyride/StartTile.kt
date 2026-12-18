@@ -23,7 +23,9 @@ class StartTile : TileService() {
     private fun showSession(active: Boolean) {
         val tile = qsTile ?: return
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        if (android.os.Build.VERSION.SDK_INT >= 29) {\n            tile.subtitle = getString(if (active) R.string.tile_active else R.string.tile_inactive)\n        }
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            tile.subtitle = getString(if (active) R.string.tile_active else R.string.tile_inactive)
+        }
         tile.updateTile()
     }
 
