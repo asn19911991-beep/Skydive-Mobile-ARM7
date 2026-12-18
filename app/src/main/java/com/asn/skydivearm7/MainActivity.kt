@@ -77,6 +77,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var providerSpinner: Spinner
     private lateinit var statusText: TextView
     private lateinit var chatContainer: LinearLayout
+    private var terminalOutputView: TextView? = null
+    private var terminalDialog: AlertDialog? = null
+    private var lastTerminalCommand: String = "pwd"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -653,34 +656,103 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "Disk durumu (df)" to "df",
             "Bellek durumu (free)" to "free"
         )
-        AlertDialog.Builder(this)
-            .setTitle("LINUX GÜVENLİ TERMİNAL")
-            .setItems(commands.keys.toTypedArray()) { _, which ->
-                val label = commands.keys.elementAt(which)
-                val command = commands.values.elementAt(which)
-                AlertDialog.Builder(this)
-                    .setTitle("Komut onayı")
-                    .setMessage("Linux makinesinde şu salt-okunur komut çalıştırılsın mı?\n\n$command\n\nDosya değiştirme, silme veya yönetici erişimi yapılmaz.")
-                    .setPositiveButton("ÇALIŞTIR") { _, _ -> runSafeTerminalCommand(command) }
-                    .setNegativeButton("VAZGEÇ", null)
-                    .show()
-            }
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(20, 8, 20, 8)
+        }
+        val selector = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                commands.keys.toList()
+            )
+        }
+        val output = TextView(this).apply {
+            text = "Skydive Linux terminali hazır.\nYalnızca sabit, salt-okunur tanılama komutları kullanılabilir."
+            textSize = 13f
+            setTextColor(0xFFE5ECF7.toInt())
+            setPadding(14, 14, 14, 14)
+            setBackgroundColor(0xFF101A2A.toInt())
+            typeface = android.graphics.Typeface.MONOSPACE
+        }
+        terminalOutputView = output
+        val outputScroll = ScrollView(this).apply {
+            addView(output)
+        }
+        panel.addView(selector, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        panel.addView(outputScroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ).apply { height = 260 })
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val runButton = makeButton("ÇALIŞTIR")
+        val refreshButton = makeButton("YENİLE")
+        val clearButton = makeButton("TEMİZLE")
+        actions.addView(runButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(refreshButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(clearButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        panel.addView(actions)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("SKYDIVE • LINUX TERMİNAL")
+            .setView(panel)
             .setNegativeButton("KAPAT", null)
+            .create()
+        terminalDialog = dialog
+        runButton.setOnClickListener {
+            val command = commands.values.elementAt(selector.selectedItemPosition)
+            confirmSafeTerminalCommand(command)
+        }
+        refreshButton.setOnClickListener {
+            confirmSafeTerminalCommand(lastTerminalCommand)
+        }
+        clearButton.setOnClickListener {
+            output.text = "Çıktı temizlendi. Yeni bir salt-okunur komut seçebilirsin."
+        }
+        dialog.setOnDismissListener {
+            terminalOutputView = null
+            terminalDialog = null
+        }
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92).toInt(),
+            (resources.displayMetrics.heightPixels * 0.78).toInt()
+        )
+    }
+
+    private fun confirmSafeTerminalCommand(command: String) {
+        val allowed = setOf("pwd", "whoami", "date", "uname", "uptime", "df", "free")
+        if (command !in allowed) {
+            terminalOutputView?.append("\n\nBu komuta izin verilmiyor.")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Komut onayı")
+            .setMessage("Linux makinesinde şu salt-okunur komut çalıştırılsın mı?\n\n$command\n\nDosya değiştirme, silme veya yönetici erişimi yapılmaz.")
+            .setPositiveButton("ÇALIŞTIR") { _, _ -> runSafeTerminalCommand(command) }
+            .setNegativeButton("VAZGEÇ", null)
             .show()
     }
 
     private fun runSafeTerminalCommand(command: String) {
         val baseUrl = endpointField.text.toString().trim().trimEnd('/')
         if (!baseUrl.startsWith("https://")) {
-            statusText.text = "Önce HTTPS backend adresini gir."
+            terminalOutputView?.append("\n\nHTTPS backend adresi geçersiz.")
             return
         }
         val allowed = setOf("pwd", "whoami", "date", "uname", "uptime", "df", "free")
         if (command !in allowed) {
-            statusText.text = "Bu komuta izin verilmiyor."
+            terminalOutputView?.append("\n\nBu komuta izin verilmiyor.")
             return
         }
-        statusText.text = "Komut Linux makinesine gönderiliyor..."
+        lastTerminalCommand = command
+        terminalOutputView?.append("\n\n> $command\nİstek Linux makinesine gönderiliyor...")
         val body = JSONObject().put("command", command).toString()
             .toRequestBody("application/json; charset=utf-8".toMediaType())
         val builder = Request.Builder().url(baseUrl + "/v1/linux/terminal/command").post(body)
@@ -688,19 +760,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (token.isNotEmpty()) builder.header("x-app-token", token)
         http.newCall(builder.build()).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                runOnUiThread { statusText.text = "Terminal isteği gönderilemedi: " + (e.message ?: "bağlantı hatası") }
+                runOnUiThread {
+                    terminalOutputView?.append("\nBağlantı hatası: " + (e.message ?: "bilinmeyen hata"))
+                    statusText.text = "Terminal bağlantısı kurulamadı."
+                }
             }
             override fun onResponse(call: Call, response: Response) {
                 val raw = response.body?.string().orEmpty()
                 val code = response.code
                 response.close()
                 if (code !in 200..299) {
-                    runOnUiThread { statusText.text = "Terminal isteği reddedildi • HTTP $code" }
+                    val message = try { JSONObject(raw).optString("error", "HTTP $code") } catch (_: Exception) { "HTTP $code" }
+                    runOnUiThread {
+                        terminalOutputView?.append("\nSunucu yanıtı: $message")
+                        statusText.text = "Terminal isteği reddedildi • HTTP $code"
+                    }
                     return
                 }
                 val requestId = try { JSONObject(raw).optString("requestId") } catch (_: Exception) { "" }
                 if (requestId.isBlank()) {
-                    runOnUiThread { statusText.text = "Sunucu geçersiz terminal yanıtı verdi." }
+                    runOnUiThread { terminalOutputView?.append("\nSunucudan geçersiz istek kimliği geldi.") }
                     return
                 }
                 pollSafeTerminalResult(requestId, 0)
@@ -710,7 +789,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun pollSafeTerminalResult(requestId: String, attempt: Int) {
         if (attempt >= 30) {
-            runOnUiThread { statusText.text = "Komut sonucu zaman aşımına uğradı. Linux ajanının açık olduğunu kontrol et." }
+            runOnUiThread {
+                terminalOutputView?.append("\nSonuç zaman aşımına uğradı. Linux ajanı çevrimiçi olmayabilir.")
+                statusText.text = "Terminal sonucu zaman aşımına uğradı."
+            }
             return
         }
         val baseUrl = endpointField.text.toString().trim().trimEnd('/')
@@ -730,20 +812,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     return
                 }
                 if (code !in 200..299) {
-                    runOnUiThread { statusText.text = "Terminal sonucu alınamadı • HTTP $code" }
+                    runOnUiThread {
+                        terminalOutputView?.append("\nSonuç alınamadı • HTTP $code")
+                        statusText.text = "Terminal sonucu alınamadı • HTTP $code"
+                    }
                     return
                 }
                 val output = try { JSONObject(raw).optString("output", "Çıktı yok.") } catch (_: Exception) { "Yanıt okunamadı." }
                 runOnUiThread {
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle("LINUX TERMİNAL ÇIKTISI")
-                        .setMessage(output.take(6000))
-                        .setPositiveButton("KAPAT", null)
-                        .setNeutralButton("KOPYALA") { _, _ ->
-                            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Linux terminal", output))
-                        }
-                        .show()
+                    terminalOutputView?.append("\n" + output.take(6000))
                     statusText.text = "Terminal komutu tamamlandı."
                 }
             }
