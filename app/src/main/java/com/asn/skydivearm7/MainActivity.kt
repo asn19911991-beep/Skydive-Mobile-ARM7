@@ -453,6 +453,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun persistConversation() {
+        // Do not create empty entries in the saved chat history.
+        if (conversation.isEmpty()) return
         val prefs = getSharedPreferences("skydive_mobile", Context.MODE_PRIVATE)
         val chats = try { JSONArray(prefs.getString("chats_json", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
         val messages = JSONArray()
@@ -1277,6 +1279,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         isRequestInProgress = true
         statusText.text = "AI düşünüyor..."
+        if (!isRetry) messageField.setText("")
 
         val providerId = providerOptions.getOrElse(providerSpinner.selectedItemPosition) { "auto" }
         val history = JSONArray()
