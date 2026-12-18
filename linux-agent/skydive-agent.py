@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Skydive Linux status agent. Sends read-only metrics; executes no commands."""
 import json
+import getpass
+import datetime
 import os
 import platform
 import shutil
@@ -10,7 +12,8 @@ import urllib.request
 
 BACKEND_URL = os.environ.get("SKYDIVE_BACKEND_URL", "https://skydive-mobile-arm7.onrender.com").rstrip("/")
 AGENT_TOKEN = os.environ.get("SKYDIVE_LINUX_AGENT_TOKEN", "")
-INTERVAL = max(20, int(os.environ.get("SKYDIVE_AGENT_INTERVAL", "30")))\nALLOWED_COMMANDS = {"pwd", "whoami", "date", "uname", "uptime", "df", "free"}
+INTERVAL = max(20, int(os.environ.get("SKYDIVE_AGENT_INTERVAL", "30")))
+ALLOWED_COMMANDS = {"pwd", "whoami", "date", "uname", "uptime", "df", "free"}
 
 def cpu_times():
     with open("/proc/stat", "r", encoding="utf-8") as f:
