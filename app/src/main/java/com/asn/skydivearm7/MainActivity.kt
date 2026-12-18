@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
@@ -48,6 +49,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val screenCaptureRequest = 4101
     private val audioPermissionRequest = 4102
     private val voiceInputRequest = 4103
+    private val documentRequest = 4104
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val http = OkHttpClient.Builder()
@@ -191,6 +193,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val voiceButton = makeButton("🎙  KONUŞARAK SOR")
         voiceButton.setOnClickListener { startVoiceInput() }
 
+        val fileButton = makeButton("＋  DOSYA / GÖRSEL EKLE")
+        fileButton.setOnClickListener { openDocumentPicker() }
+
         val screenButton = makeButton("▣  EKRANI ANALİZ ET")
         screenButton.setOnClickListener { requestScreenAnalysis() }
 
@@ -214,6 +219,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         root.addView(sendButton, matchWidth())
         root.addView(voiceButton, matchWidth())
+        root.addView(fileButton, matchWidth())
         root.addView(screenButton, matchWidth())
         root.addView(stopButton, matchWidth())
         addLabel(root, "SOHBET GEÇMİŞİ")
@@ -486,6 +492,70 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun openDocumentPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "text/plain"))
+        }
+        try {
+            startActivityForResult(intent, documentRequest)
+        } catch (e: Exception) {
+            statusText.text = "Dosya seçici açılamadı: " + (e.message ?: "hata")
+        }
+    }
+
+    private fun handleSelectedDocument(uri: Uri) {
+        val mime = contentResolver.getType(uri)?.lowercase(Locale.ROOT).orEmpty()
+        try {
+            if (mime.startsWith("image/")) {
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it, null, bounds)
+                } ?: throw IOException("Dosya okunamadı.")
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("Görsel okunamadı.")
+                var sample = 1
+                while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > 1600) sample *= 2
+                val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                val bitmap = contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it, null, options)
+                } ?: throw IOException("Görsel çözümlenemedi.")
+                val output = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 78, output)
+                bitmap.recycle()
+                val encoded = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+                output.close()
+                val prompt = messageField.text.toString().trim()
+                    .ifBlank { "Eklediğim görseli incele ve içeriğini açıkla." }
+                sendToBackend(prompt, "data:image/jpeg;base64," + encoded)
+                statusText.text = "Görsel AI'ya gönderiliyor..."
+            } else if (mime == "text/plain" || mime.startsWith("text/")) {
+                val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > 512 * 1024) throw IOException("Metin dosyası en fazla 512 KB olabilir.")
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                } ?: throw IOException("Dosya okunamadı.")
+                val fileText = String(bytes, Charsets.UTF_8)
+                val prompt = messageField.text.toString().trim()
+                    .ifBlank { "Eklediğim metin dosyasını özetle ve analiz et." }
+                sendToBackend(prompt + "\n\nDOSYA İÇERİĞİ:\n" + fileText, null)
+                statusText.text = "Metin dosyası AI'ya gönderiliyor..."
+            } else {
+                statusText.text = "Bu dosya türü desteklenmiyor. Görsel veya metin (.txt) seç."
+            }
+        } catch (e: Exception) {
+            statusText.text = "Dosya okunamadı: " + (e.message ?: "hata")
+        }
+    }
+
     private fun requestScreenAnalysis() {
         saveSettings()
         val endpoint = endpointField.text.toString().trim()
@@ -505,6 +575,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     @Deprecated("Compatible with Android 6.0 and older devices")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == documentRequest) {
+            if (resultCode == RESULT_OK && data?.data != null) {
+                handleSelectedDocument(data.data!!)
+            }
+            return
+        }
 
         if (requestCode == voiceInputRequest) {
             if (resultCode == RESULT_OK && data != null) {
