@@ -78,6 +78,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var providerSpinner: Spinner
     private lateinit var statusText: TextView
     private lateinit var chatContainer: LinearLayout
+    private lateinit var chatScrollView: ScrollView
     private var terminalOutputView: TextView? = null
     private var terminalDialog: AlertDialog? = null
     private var lastTerminalCommand: String = "pwd"
@@ -147,7 +148,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(4, 4, 4, 4)
             background = panelBackground(0xFF101B2B.toInt())
         }
-        val pageScroll = ScrollView(this).apply { isFillViewport = true }
+        chatScrollView = ScrollView(this).apply { isFillViewport = true; smoothScrollingEnabled = true }
         val pageHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val chatPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(2, 12, 2, 20) }
         val toolsPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(2, 12, 2, 20) }
@@ -339,8 +340,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         pageHost.addView(settingsPage, matchWidth())
         toolsPage.visibility = android.view.View.GONE
         settingsPage.visibility = android.view.View.GONE
-        pageScroll.addView(pageHost)
-        root.addView(pageScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        chatScrollView.addView(pageHost)
+        root.addView(chatScrollView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
     }
 
@@ -570,6 +571,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 })
             }
         }
+        // Keep the newest message visible after sending or opening a saved chat.
+        chatScrollView.post { chatScrollView.fullScroll(android.view.View.FOCUS_DOWN) }
     }
 
     private fun refreshProviders(savedProvider: String = "auto") {
