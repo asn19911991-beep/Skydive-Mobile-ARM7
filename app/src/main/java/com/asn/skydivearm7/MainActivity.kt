@@ -583,7 +583,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val raw = response.body?.string().orEmpty()
                 val code = response.code
                 response.close()
-                if (code !in 200..299) return
+                if (code !in 200..299) {
+                    runOnUiThread {
+                        statusText.text = "Model listesi alınamadı • HTTP $code"
+                    }
+                    return
+                }
                 try {
                     val array = JSONObject(raw).optJSONArray("providers") ?: JSONArray()
                     val available = mutableListOf("auto")
