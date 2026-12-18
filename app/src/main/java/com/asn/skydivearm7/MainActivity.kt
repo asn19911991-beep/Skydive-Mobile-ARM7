@@ -63,6 +63,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var currentChatTitle = "Yeni sohbet"
     private var tts: TextToSpeech? = null
     private var pendingMessage = ""
+    private var lastRequestMessage = ""
+    private var lastRequestImageDataUrl: String? = null
 
     private var screenProjection: MediaProjection? = null
     private var screenReader: ImageReader? = null
@@ -182,6 +184,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         root.addView(messageField, matchWidth())
 
+        val quickTools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("Özetle", "Kodu açıkla", "Adım adım planla").forEach { label ->
+            val quick = makeButton(label)
+            quick.textSize = 11f
+            quick.setOnClickListener {
+                val prefix = when (label) {
+                    "Özetle" -> "Aşağıdaki konuyu kısa ve anlaşılır şekilde özetle: "
+                    "Kodu açıkla" -> "Aşağıdaki kodu satır satır açıkla, olası sorunları belirt: "
+                    else -> "Bu işi güvenli ve uygulanabilir adımlara bölerek planla: "
+                }
+                messageField.setText(prefix)
+                messageField.setSelection(messageField.text.length)
+                messageField.requestFocus()
+                statusText.text = "Hızlı araç hazır: " + label
+            }
+            quickTools.addView(quick, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                rightMargin = 4
+            })
+        }
+        root.addView(quickTools, matchWidth())
+
         val sendButton = makeButton("MESAJI GÖNDER")
         sendButton.setOnClickListener {
             saveSettings()
@@ -189,6 +212,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (message.isNotEmpty()) sendToBackend(message, null)
                 else statusText.text = "Önce bir mesaj yaz."
         }
+
+        val retryButton = makeButton("↻  SON İSTEĞİ TEKRAR DENE")
+        retryButton.setOnClickListener { retryLastRequest() }
 
         val voiceButton = makeButton("🎙  KONUŞARAK SOR")
         voiceButton.setOnClickListener { startVoiceInput() }
@@ -218,6 +244,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         root.addView(sendButton, matchWidth())
+        root.addView(retryButton, matchWidth())
         root.addView(voiceButton, matchWidth())
         root.addView(fileButton, matchWidth())
         root.addView(screenButton, matchWidth())
@@ -733,8 +760,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         screenProjection = null
     }
 
-    private fun sendToBackend(message: String, imageDataUrl: String?) {
+    private fun retryLastRequest() {
+        if (lastRequestMessage.isBlank()) {
+            statusText.text = "Tekrar denenecek bir istek yok."
+            return
+        }
+        if (conversation.lastOrNull()?.optString("role") == "assistant") conversation.removeAt(conversation.lastIndex)
+        if (conversation.lastOrNull()?.optString("role") == "user") conversation.removeAt(conversation.lastIndex)
+        persistConversation()
+        renderConversation()
+        sendToBackend(lastRequestMessage, lastRequestImageDataUrl, true)
+    }
+
+    private fun sendToBackend(message: String, imageDataUrl: String?, isRetry: Boolean = false) {
         saveSettings()
+        if (!isRetry) {
+            lastRequestMessage = message
+            lastRequestImageDataUrl = imageDataUrl
+        }
         val baseUrl = endpointField.text.toString().trim().trimEnd('/')
         if (!baseUrl.startsWith("https://")) {
             statusText.text = "Backend adresi https:// ile başlamalı."
