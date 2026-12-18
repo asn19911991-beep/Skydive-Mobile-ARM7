@@ -25,6 +25,8 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Spinner
+import android.widget.ArrayAdapter
 import android.widget.TextView
 import okhttp3.Call
 import okhttp3.Callback
@@ -64,6 +66,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var endpointField: EditText
     private lateinit var accessTokenField: EditText
     private lateinit var messageField: EditText
+    private lateinit var providerSpinner: Spinner
     private lateinit var statusText: TextView
     private lateinit var replyText: TextView
 
@@ -134,6 +137,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(12, 10, 12, 10)
         }
         root.addView(accessTokenField, matchWidth())
+
+        addLabel(root, "YAPAY ZEKÂ SAĞLAYICISI")
+        providerSpinner = Spinner(this).apply {
+            val choices = listOf("Otomatik (yedekli)", "Gemini", "NVIDIA", "Groq", "OpenRouter", "OpenAI")
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, choices)
+            setBackgroundColor(0xFF18263A.toInt())
+        }
+        root.addView(providerSpinner, matchWidth())
 
         addLabel(root, "NE YAPMAMI İSTİYORSUN?")
         messageField = EditText(this).apply {
@@ -231,12 +242,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val prefs = getSharedPreferences("skydive_mobile", Context.MODE_PRIVATE)
         endpointField.setText(prefs.getString("endpoint", ""))
         accessTokenField.setText(prefs.getString("access_token", ""))
+        providerSpinner.setSelection(prefs.getInt("provider_index", 0).coerceIn(0, 5))
     }
 
     private fun saveSettings() {
         getSharedPreferences("skydive_mobile", Context.MODE_PRIVATE).edit()
             .putString("endpoint", endpointField.text.toString().trim())
             .putString("access_token", accessTokenField.text.toString().trim())
+            .putInt("provider_index", providerSpinner.selectedItemPosition)
             .apply()
     }
 
@@ -448,7 +461,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         statusText.text = "AI düşünüyor..."
-        val payload = JSONObject().put("message", message)
+        val providerId = when (providerSpinner.selectedItemPosition) {
+            1 -> "gemini"
+            2 -> "nvidia"
+            3 -> "groq"
+            4 -> "openrouter"
+            5 -> "openai"
+            else -> "auto"
+        }
+        val payload = JSONObject()
+            .put("message", message)
+            .put("provider", providerId)
         val history = JSONArray()
         conversation.takeLast(8).forEach { history.put(it) }
         payload.put("history", history)
@@ -498,7 +521,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         conversation.add(JSONObject().put("role", "assistant").put("content", answer))
                         while (conversation.size > 12) conversation.removeAt(0)
                         replyText.text = answer
-                        statusText.text = "Yanıt hazır."
+                        val providerName = json.optString("provider", "")
+                        val modelName = json.optString("model", "")
+                        statusText.text = if (providerName.isNotBlank()) {
+                            "Yanıt hazır • " + providerName + if (modelName.isNotBlank()) " / " + modelName else ""
+                        } else "Yanıt hazır."
                         tts?.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "skydive_reply")
                     } catch (e: Exception) {
                         statusText.text = "Yanıt okunamadı: " + (e.message ?: "JSON hatası")
