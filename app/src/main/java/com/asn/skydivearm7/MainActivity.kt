@@ -526,7 +526,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            tts?.language = Locale("tr", "TR")
+            tts?.setLanguage(Locale("tr", "TR"))
         }
     }
 
