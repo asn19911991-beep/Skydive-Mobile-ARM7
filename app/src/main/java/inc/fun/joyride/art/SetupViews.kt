@@ -51,7 +51,7 @@ private fun Context.label(words: CharSequence, size: Int = 15, color: Int = mute
         setTextColor(color)
         setLineSpacing(dp(2).toFloat(), 1f)
         typeface = Typeface.create(Typeface.DEFAULT, weight, false)
-        breakStrategy = LineBreaker.BREAK_STRATEGY_BALANCED
+        breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
     }
 
 private fun Context.title(words: CharSequence) = label(words, 24, ink).apply {

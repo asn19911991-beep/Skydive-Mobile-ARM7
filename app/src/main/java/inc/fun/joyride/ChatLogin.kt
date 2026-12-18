@@ -148,7 +148,7 @@ class ChatLogin(context: Context) {
             request.outputStream.use { it.write(body.toByteArray()) }
             val status = request.responseCode
             if (status != 200) throw ExchangeFailed(status)
-            val result = request.inputStream.use { JSONObject(String(it.readNBytes(131072))) }
+            val result = request.inputStream.use { input ->\n                val output = java.io.ByteArrayOutputStream()\n                val buffer = ByteArray(8192)\n                var remaining = 131072\n                while (remaining > 0) {\n                    val count = input.read(buffer, 0, minOf(buffer.size, remaining))\n                    if (count < 0) break\n                    output.write(buffer, 0, count)\n                    remaining -= count\n                }\n                JSONObject(String(output.toByteArray(), Charsets.UTF_8))\n            }
             val access = result.getString("access_token")
             val auth = JSONObject().put("access_token", access)
                 .put("refresh_token", result.optString("refresh_token").ifEmpty { fields["refresh_token"] })

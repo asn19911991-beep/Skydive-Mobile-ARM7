@@ -3,13 +3,11 @@ package inc.`fun`.joyride
 import android.Manifest
 import android.animation.ValueAnimator
 import android.app.AlertDialog
-import android.app.StatusBarManager
 import android.content.*
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.Icon
-import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -22,9 +20,9 @@ import android.view.*
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.animation.DecelerateInterpolator
 import android.widget.*
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.core.view.WindowInsetsCompat
 import androidx.browser.auth.AuthTabIntent
 import androidx.browser.customtabs.CustomTabsClient
 import inc.`fun`.joyride.art.*
@@ -52,7 +50,7 @@ class MainActivity : ComponentActivity() {
     private val controlsWait = ControlsWait()
     private val main = Handler(Looper.getMainLooper())
     private val reconnectTimeout = Runnable { refresh() }
-    private val back = OnBackInvokedCallback { goBack() }
+    private val back = object : OnBackPressedCallback(false) {\n        override fun handleOnBackPressed() { goBack() }\n    }
     private lateinit var container: ScrollView
     private lateinit var pages: FrameLayout
     private val current get() = pages.getChildAt(pages.childCount - 1)
@@ -83,7 +81,7 @@ class MainActivity : ComponentActivity() {
         }
         pages = FrameLayout(this)
         container.addView(pages, MATCH_PARENT, MATCH_PARENT)
-        setContentView(container)
+        setContentView(container)\n        onBackPressedDispatcher.addCallback(this, back)
         unwrapped = state?.getBoolean("unwrapped") == true
         awaitingLogin = state?.getBoolean("awaitingLogin") ?: signing
         accessStep = state?.getString("accessStep")?.let(AccessStep::valueOf) ?: AccessStep.INTRO
@@ -376,7 +374,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun addTile() {
-        val manager = getSystemService(StatusBarManager::class.java)
+        if (Build.VERSION.SDK_INT < 33) {
+            Toast.makeText(this, R.string.manual_tile, Toast.LENGTH_LONG).show()
+            return
+        }
+        val manager = getSystemService("statusbar") as? android.app.StatusBarManager
         if (manager == null) {
             Toast.makeText(this, R.string.manual_tile, Toast.LENGTH_LONG).show()
             return
@@ -387,13 +389,11 @@ class MainActivity : ComponentActivity() {
             Icon.createWithResource(this, R.drawable.notification_cursor),
             mainExecutor
         ) { result ->
-            when (result) {
-                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED,
-                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> Unit
-                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
-                    Toast.makeText(this, R.string.tile_already_added, Toast.LENGTH_SHORT).show()
-                else -> Toast.makeText(this, R.string.manual_tile, Toast.LENGTH_LONG).show()
-            }
+            if (result == android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED)
+                Toast.makeText(this, R.string.tile_already_added, Toast.LENGTH_SHORT).show()
+            else if (result != android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED &&
+                result != android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED)
+                Toast.makeText(this, R.string.manual_tile, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -448,7 +448,7 @@ class MainActivity : ComponentActivity() {
     private fun share() {
         val manager = getSystemService(MediaProjectionManager::class.java)!!
         val prompt = if (Build.VERSION.SDK_INT >= 34) {
-            manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+            manager.createScreenCaptureIntent()
         } else {
             manager.createScreenCaptureIntent()
         }
