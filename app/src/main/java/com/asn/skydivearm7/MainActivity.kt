@@ -176,7 +176,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(14, 16, 14, 16)
             setBackgroundColor(0xFF142238.toInt())
             minHeight = 120
-            textIsSelectable = true
+            setTextIsSelectable(true)
         }
 
         val note = TextView(this).apply {
