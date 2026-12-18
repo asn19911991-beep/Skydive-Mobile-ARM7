@@ -80,6 +80,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var terminalOutputView: TextView? = null
     private var terminalDialog: AlertDialog? = null
     private var lastTerminalCommand: String = "pwd"
+    private var providerOptions: List<String> = listOf("auto", "gemini", "nvidia", "groq", "openrouter", "openai", "deepseek", "claude")
+    private var providerAdapter: ArrayAdapter<String>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -185,8 +187,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         addLabel(chatPage, "MODEL SAĞLAYICISI")
         providerSpinner = Spinner(this).apply {
-            val choices = listOf("Otomatik (yedekli)", "Gemini", "NVIDIA", "Groq", "OpenRouter", "OpenAI", "DeepSeek", "Claude")
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, choices)
+            providerAdapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                listOf("Otomatik (sağlayıcılar yükleniyor)")
+            )
+            adapter = providerAdapter
             setPadding(10, 8, 10, 8)
             background = panelBackground(0xFF17263A.toInt())
         }
@@ -377,9 +383,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         )
         accessTokenField.setText(prefs.getString("access_token", ""))
-        providerSpinner.setSelection(prefs.getInt("provider_index", 0).coerceIn(0, 7))
+        val legacyIndex = prefs.getInt("provider_index", 0).coerceIn(0, 7)
+        val legacyIds = listOf("auto", "gemini", "nvidia", "groq", "openrouter", "openai", "deepseek", "claude")
+        val savedProvider = prefs.getString("provider_id", legacyIds[legacyIndex]) ?: "auto"
         loadConversation()
         renderConversation()
+        refreshProviders(savedProvider)
     }
 
     private fun loadConversation() {
@@ -555,6 +564,48 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun refreshProviders(savedProvider: String = "auto") {
+        val baseUrl = endpointField.text.toString().trim().trimEnd("/")
+        if (!baseUrl.startsWith("https://")) return
+        val request = Request.Builder().url(baseUrl + "/v1/providers").get().build()
+        http.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                runOnUiThread { statusText.text = "Sağlayıcı listesi alınamadı; otomatik seçim kullanılacak." }
+            }
+            override fun onResponse(call: Call, response: Response) {
+                val raw = response.body?.string().orEmpty()
+                val code = response.code
+                response.close()
+                if (code !in 200..299) return
+                try {
+                    val array = JSONObject(raw).optJSONArray("providers") ?: JSONArray()
+                    val available = mutableListOf("auto")
+                    for (i in 0 until array.length()) {
+                        val item = array.optJSONObject(i) ?: continue
+                        val id = item.optString("id")
+                        if (item.optBoolean("configured") && id in setOf("gemini", "nvidia", "groq", "openrouter", "openai", "deepseek", "claude")) available.add(id)
+                    }
+                    val labels = available.map { id -> when (id) {
+                        "auto" -> "Otomatik (yedekli)", "gemini" -> "Gemini", "nvidia" -> "NVIDIA",
+                        "groq" -> "Groq", "openrouter" -> "OpenRouter", "openai" -> "OpenAI",
+                        "deepseek" -> "DeepSeek", "claude" -> "Claude", else -> id
+                    } }
+                    runOnUiThread {
+                        providerOptions = available
+                        providerAdapter?.clear()
+                        providerAdapter?.addAll(labels)
+                        providerAdapter?.notifyDataSetChanged()
+                        val selected = available.indexOf(savedProvider).let { if (it < 0) 0 else it }
+                        providerSpinner.setSelection(selected)
+                        getSharedPreferences("skydive_mobile", Context.MODE_PRIVATE).edit()
+                            .putString("provider_id", available[selected]).apply()
+                    }
+                } catch (_: Exception) {
+                    runOnUiThread { statusText.text = "Sağlayıcı listesi okunamadı." }
+                }
+            }
+        })
+    }
     private fun checkConnection() {
         val baseUrl = endpointField.text.toString().trim().trimEnd('/')
         if (!baseUrl.startsWith("https://")) {
@@ -887,7 +938,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         getSharedPreferences("skydive_mobile", Context.MODE_PRIVATE).edit()
             .putString("endpoint", endpointField.text.toString().trim())
             .putString("access_token", accessTokenField.text.toString().trim())
-            .putInt("provider_index", providerSpinner.selectedItemPosition)
+            .putString("provider_id", providerOptions.getOrElse(providerSpinner.selectedItemPosition) { "auto" })
             .apply()
     }
 
@@ -1188,16 +1239,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         statusText.text = "AI düşünüyor..."
-        val providerId = when (providerSpinner.selectedItemPosition) {
-            1 -> "gemini"
-            2 -> "nvidia"
-            3 -> "groq"
-            4 -> "openrouter"
-            5 -> "openai"
-            6 -> "deepseek"
-            7 -> "claude"
-            else -> "auto"
-        }
+        val providerId = providerOptions.getOrElse(providerSpinner.selectedItemPosition) { "auto" }
         val history = JSONArray()
         conversation.takeLast(8).forEach { history.put(it) }
         conversation.add(JSONObject().put("role", "user").put("content", message))
