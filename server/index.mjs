@@ -43,6 +43,18 @@ const PROVIDERS = {
     url: "https://api.openai.com/v1/chat/completions",
     model: process.env.OPENAI_CHAT_MODEL || "gpt-4.1-mini",
     kind: "openai"
+  },
+  deepseek: {
+    key: process.env.DEEPSEEK_API_KEY || "",
+    url: "https://api.deepseek.com/chat/completions",
+    model: process.env.DEEPSEEK_MODEL || "deepseek-chat",
+    kind: "openai"
+  },
+  claude: {
+    key: process.env.ANTHROPIC_API_KEY || "",
+    url: "https://api.anthropic.com/v1/messages",
+    model: process.env.CLAUDE_MODEL || "claude-3-5-haiku-latest",
+    kind: "anthropic"
   }
 };
 
@@ -124,6 +136,41 @@ async function callOpenAICompatible(name, config, message, history, image) {
   return text;
 }
 
+async function callAnthropic(config, message, history, image) {
+  const messages = [
+    ...history.map((item) => ({ role: item.role, content: item.content })),
+    { role: "user", content: [
+      { type: "text", text: message },
+      ...(image ? [{ type: "image", source: {
+        type: "base64",
+        media_type: image.mimeType,
+        data: image.data
+      } }] : [])
+    ] }
+  ];
+  const response = await fetch(config.url, {
+    method: "POST",
+    headers: {
+      "x-api-key": config.key,
+      "anthropic-version": "2023-06-01",
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      model: config.model,
+      system: SYSTEM_PROMPT,
+      messages,
+      max_tokens: 900
+    })
+  });
+  const data = await readJson(response);
+  if (!response.ok) throw new Error(data?.error?.message || ("Claude API HTTP " + response.status));
+  const text = (data?.content || [])
+    .filter((part) => part?.type === "text")
+    .map((part) => part.text || "").join("\n").trim();
+  if (!text) throw new Error("Claude yanıtında metin bulunamadı.");
+  return text;
+}
+
 async function callGemini(config, message, history, image) {
   const contents = history.map((item) => ({
     role: item.role === "assistant" ? "model" : "user",
@@ -154,6 +201,7 @@ async function callProvider(name, message, history, image) {
   const config = PROVIDERS[name];
   if (!config?.key) throw new Error(name + " API anahtarı sunucuda ayarlı değil.");
   if (config.kind === "gemini") return callGemini(config, message, history, image);
+  if (config.kind === "anthropic") return callAnthropic(config, message, history, image);
   return callOpenAICompatible(name, config, message, history, image);
 }
 
