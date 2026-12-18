@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: skydive-mobile-backend
+    runtime: node
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: APP_ACCESS_TOKEN
+        generateValue: true
+      - key: OPENAI_MODEL
+        value: gpt-6.1-terra
