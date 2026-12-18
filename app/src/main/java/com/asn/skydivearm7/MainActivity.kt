@@ -543,10 +543,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                     output.toByteArray()
                 } ?: throw IOException("Dosya okunamadı.")
-                val fileText = String(bytes, Charsets.UTF_8)
+                val originalText = String(bytes, Charsets.UTF_8)
+                val fileText = originalText.take(3500)
                 val prompt = messageField.text.toString().trim()
                     .ifBlank { "Eklediğim metin dosyasını özetle ve analiz et." }
-                sendToBackend(prompt + "\n\nDOSYA İÇERİĞİ:\n" + fileText, null)
+                val suffix = if (originalText.length > fileText.length) "\n\n[Dosya içeriği 3500 karakterle sınırlandı.]" else ""
+                sendToBackend(prompt + "\n\nDOSYA İÇERİĞİ:\n" + fileText + suffix, null)
                 statusText.text = "Metin dosyası AI'ya gönderiliyor..."
             } else {
                 statusText.text = "Bu dosya türü desteklenmiyor. Görsel veya metin (.txt) seç."
