@@ -148,7 +148,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(4, 4, 4, 4)
             background = panelBackground(0xFF101B2B.toInt())
         }
-        chatScrollView = ScrollView(this).apply { isFillViewport = true; smoothScrollingEnabled = true }
+        chatScrollView = ScrollView(this).apply { isFillViewport = true }
         val pageHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val chatPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(2, 12, 2, 20) }
         val toolsPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(2, 12, 2, 20) }
