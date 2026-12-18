@@ -565,7 +565,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun refreshProviders(savedProvider: String = "auto") {
-        val baseUrl = endpointField.text.toString().trim().trimEnd("/")
+        val baseUrl = endpointField.text.toString().trim().trimEnd('/')
         if (!baseUrl.startsWith("https://")) return
         val request = Request.Builder().url(baseUrl + "/v1/providers").get().build()
         http.newCall(request).enqueue(object : Callback {
@@ -585,11 +585,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         val id = item.optString("id")
                         if (item.optBoolean("configured") && id in setOf("gemini", "nvidia", "groq", "openrouter", "openai", "deepseek", "claude")) available.add(id)
                     }
-                    val labels = available.map { id -> when (id) {
-                        "auto" -> "Otomatik (yedekli)", "gemini" -> "Gemini", "nvidia" -> "NVIDIA",
-                        "groq" -> "Groq", "openrouter" -> "OpenRouter", "openai" -> "OpenAI",
-                        "deepseek" -> "DeepSeek", "claude" -> "Claude", else -> id
-                    } }
+                    val labels = available.map { id ->
+                        when (id) {
+                            "auto" -> "Otomatik (yedekli)"
+                            "gemini" -> "Gemini"
+                            "nvidia" -> "NVIDIA"
+                            "groq" -> "Groq"
+                            "openrouter" -> "OpenRouter"
+                            "openai" -> "OpenAI"
+                            "deepseek" -> "DeepSeek"
+                            "claude" -> "Claude"
+                            else -> id
+                        }
+                    }
                     runOnUiThread {
                         providerOptions = available
                         providerAdapter?.clear()
