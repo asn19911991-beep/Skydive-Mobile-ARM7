@@ -9,6 +9,8 @@ import rateLimit from "express-rate-limit";
 const app = express();
 const port = Number(process.env.PORT || 3000);
 const appToken = process.env.APP_ACCESS_TOKEN || "";
+const linuxAgentToken = process.env.LINUX_AGENT_TOKEN || "";
+let latestLinuxStatus = null;
 const SYSTEM_PROMPT =
   "You are an independent Android screen-aware assistant. Reply in the user's language, usually Turkish. " +
   "Explain screenshots clearly and give practical guidance. You are not the official OpenAI Skydive app. " +
@@ -220,6 +222,42 @@ function resolveProvider(requested) {
     : configured;
   return { names: order.filter((name) => PROVIDERS[name].key) };
 }
+
+function validLinuxAgent(req) {
+  const supplied = Buffer.from(req.get("x-linux-agent-token") || "");
+  const expected = Buffer.from(linuxAgentToken);
+  return expected.length > 0 && supplied.length === expected.length &&
+    crypto.timingSafeEqual(supplied, expected);
+}
+
+app.post("/v1/linux/heartbeat", (req, res) => {
+  if (!validLinuxAgent(req)) return res.status(401).json({ error: "Linux agent token geçersiz veya sunucuda ayarlı değil." });
+  const body = req.body || {};
+  const numeric = ["cpuPercent", "memoryTotalBytes", "memoryUsedBytes", "diskTotalBytes", "diskUsedBytes", "uptimeSeconds"];
+  if (typeof body.hostname !== "string" || body.hostname.length > 80 ||
+      numeric.some((key) => !Number.isFinite(body[key]) || body[key] < 0)) {
+    return res.status(400).json({ error: "Linux sistem verisi biçimi geçersiz." });
+  }
+  latestLinuxStatus = {
+    hostname: body.hostname.slice(0, 80),
+    platform: typeof body.platform === "string" ? body.platform.slice(0, 80) : "Linux",
+    architecture: typeof body.architecture === "string" ? body.architecture.slice(0, 40) : "unknown",
+    cpuPercent: Math.min(100, body.cpuPercent),
+    memoryTotalBytes: body.memoryTotalBytes,
+    memoryUsedBytes: Math.min(body.memoryTotalBytes, body.memoryUsedBytes),
+    diskTotalBytes: body.diskTotalBytes,
+    diskUsedBytes: Math.min(body.diskTotalBytes, body.diskUsedBytes),
+    uptimeSeconds: body.uptimeSeconds,
+    receivedAt: Date.now()
+  };
+  return res.json({ ok: true, receivedAt: latestLinuxStatus.receivedAt });
+});
+
+app.get("/v1/linux/status", requireAppToken, (_req, res) => {
+  if (!latestLinuxStatus) return res.status(404).json({ online: false, error: "Henüz Linux ajanından veri alınmadı." });
+  const ageSeconds = Math.floor((Date.now() - latestLinuxStatus.receivedAt) / 1000);
+  return res.json({ online: ageSeconds <= 90, ageSeconds, ...latestLinuxStatus });
+});
 
 app.get("/health", (_req, res) => {
   const available = configuredProviders();
