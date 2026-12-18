@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.content.pm.PackageManager
@@ -425,8 +426,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         conversation.takeLast(40).forEach { item ->
             val isUser = item.optString("role") == "user"
+            val content = item.optString("content")
             val bubble = TextView(this).apply {
-                text = (if (isUser) "SEN\\n" else "SKYDIVE AI\\n") + item.optString("content")
+                text = (if (isUser) "SEN\\n" else "SKYDIVE AI\\n") + content
                 textSize = 15f
                 setTextColor(if (isUser) 0xFFFFFFFF.toInt() else 0xFFEAF1FA.toInt())
                 setPadding(14, 12, 14, 12)
@@ -436,9 +438,35 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val params = matchWidth().apply {
                 leftMargin = if (isUser) 34 else 0
                 rightMargin = if (isUser) 0 else 34
-                bottomMargin = 9
+                bottomMargin = 4
             }
             chatContainer.addView(bubble, params)
+            if (!isUser) {
+                val actions = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.END
+                }
+                val copyButton = makeButton("KOPYALA")
+                copyButton.textSize = 10f
+                copyButton.setOnClickListener {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Skydive AI yanıtı", content))
+                    statusText.text = "Yanıt panoya kopyalandı."
+                }
+                val speakButton = makeButton("SESLE OKU")
+                speakButton.textSize = 10f
+                speakButton.setOnClickListener {
+                    tts?.speak(content, TextToSpeech.QUEUE_FLUSH, null, "skydive_manual_reply")
+                    statusText.text = "Yanıt sesli okunuyor."
+                }
+                actions.addView(copyButton)
+                actions.addView(speakButton)
+                chatContainer.addView(actions, matchWidth().apply {
+                    leftMargin = if (isUser) 34 else 0
+                    rightMargin = if (isUser) 0 else 34
+                    bottomMargin = 9
+                })
+            }
         }
     }
 
