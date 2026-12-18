@@ -502,34 +502,79 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         persistConversation()
         val prefs = getSharedPreferences("skydive_mobile", Context.MODE_PRIVATE)
-        val chats = try { JSONArray(prefs.getString("chats_json", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
-        val entries = (0 until chats.length()).mapNotNull { chats.optJSONObject(it) }
-            .sortedByDescending { it.optLong("updatedAt", 0L) }
+        fun readChats(): MutableList<JSONObject> {
+            val raw = try { JSONArray(prefs.getString("chats_json", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+            return (0 until raw.length()).mapNotNull { raw.optJSONObject(it) }
+                .sortedByDescending { it.optLong("updatedAt", 0L) }.toMutableList()
+        }
+        val entries = readChats()
         if (entries.isEmpty()) {
             statusText.text = "Henüz kayıtlı sohbet yok."
             return
         }
-        val labels = entries.map { item ->
-            val count = item.optJSONArray("messages")?.length() ?: 0
-            (item.optString("title", "Sohbet").ifBlank { "Sohbet" }) + "  •  " + count + " mesaj"
-        }.toTypedArray()
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("KAYITLI SOHBETLER")
-            .setItems(labels) { _, which ->
-                val selected = entries[which]
-                currentChatId = selected.optString("id")
-                currentChatTitle = selected.optString("title", "Sohbet")
-                conversation.clear()
-                val messages = selected.optJSONArray("messages") ?: JSONArray()
-                for (i in 0 until messages.length()) {
-                    val item = messages.optJSONObject(i) ?: continue
-                    conversation.add(JSONObject().put("role", item.optString("role")).put("content", item.optString("content")))
-                }
-                renderConversation()
-                statusText.text = "Sohbet açıldı: " + currentChatTitle
-            }
             .setNegativeButton("KAPAT", null)
-            .show()
+            .create()
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(18, 8, 18, 8)
+        }
+        fun saveEntries(items: List<JSONObject>) {
+            val array = JSONArray()
+            items.forEach { array.put(it) }
+            prefs.edit().putString("chats_json", array.toString()).apply()
+        }
+        fun loadEntry(selected: JSONObject) {
+            currentChatId = selected.optString("id")
+            currentChatTitle = selected.optString("title", "Sohbet")
+            conversation.clear()
+            val messages = selected.optJSONArray("messages") ?: JSONArray()
+            for (i in 0 until messages.length()) {
+                val item = messages.optJSONObject(i) ?: continue
+                conversation.add(JSONObject().put("role", item.optString("role")).put("content", item.optString("content")))
+            }
+            renderConversation()
+            statusText.text = "Sohbet açıldı: " + currentChatTitle
+            dialog.dismiss()
+        }
+        entries.forEach { selected ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, 5, 0, 5)
+            }
+            val count = selected.optJSONArray("messages")?.length() ?: 0
+            val title = selected.optString("title", "Sohbet").ifBlank { "Sohbet" }
+            val open = makeButton("$title  •  $count mesaj")
+            open.setOnClickListener { loadEntry(selected) }
+            row.addView(open, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val delete = makeButton("Sil")
+            delete.setOnClickListener {
+                AlertDialog.Builder(this)
+                    .setTitle("Sohbet silinsin mi?")
+                    .setMessage("\"$title\" sohbeti ve içindeki mesajlar kalıcı olarak silinecek.")
+                    .setNegativeButton("VAZGEÇ", null)
+                    .setPositiveButton("SİL") { _, _ ->
+                        val remaining = readChats().filterNot { it.optString("id") == selected.optString("id") }
+                        saveEntries(remaining)
+                        if (currentChatId == selected.optString("id")) {
+                            currentChatId = System.currentTimeMillis().toString()
+                            currentChatTitle = "Yeni sohbet"
+                            conversation.clear()
+                            renderConversation()
+                        }
+                        statusText.text = "Sohbet silindi."
+                        dialog.dismiss()
+                        showChatHistory()
+                    }
+                    .show()
+            }
+            row.addView(delete, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 8 })
+            list.addView(row, matchWidth())
+        }
+        dialog.setView(list)
+        dialog.show()
     }
 
     private fun renderConversation() {
