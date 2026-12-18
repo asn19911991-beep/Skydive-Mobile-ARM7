@@ -130,6 +130,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         systemButton.setOnClickListener { saveSettings(); checkSystemStatus() }
         root.addView(systemButton, matchWidth())
 
+        val linuxButton = makeButton("▣  LINUX MAKİNESİ DURUMU")
+        linuxButton.setOnClickListener { saveSettings(); checkLinuxStatus() }
+        root.addView(linuxButton, matchWidth())
+
         val chatActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -510,6 +514,58 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         statusText.setTextColor(0xFF8EE6C2.toInt())
                     } catch (_: Exception) {
                         statusText.text = "● SUNUCU ÇEVRİMİÇİ • Durum yanıtı okunamadı"
+                    }
+                }
+            }
+        })
+    }
+
+    private fun checkLinuxStatus() {
+        val baseUrl = endpointField.text.toString().trim().trimEnd('/')
+        if (!baseUrl.startsWith("https://")) {
+            statusText.text = "Önce HTTPS backend adresini gir."
+            return
+        }
+        statusText.text = "Linux makinesi kontrol ediliyor..."
+        val builder = Request.Builder().url(baseUrl + "/v1/linux/status").get()
+        val token = accessTokenField.text.toString().trim()
+        if (token.isNotEmpty()) builder.header("x-app-token", token)
+        http.newCall(builder.build()).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                runOnUiThread { statusText.text = "Linux durumuna ulaşılamadı: " + (e.message ?: "bağlantı hatası") }
+            }
+            override fun onResponse(call: Call, response: Response) {
+                val raw = response.body?.string().orEmpty()
+                val code = response.code
+                response.close()
+                runOnUiThread {
+                    if (code !in 200..299) {
+                        val message = try { JSONObject(raw).optString("error", "Linux ajanı henüz bağlanmadı.") }
+                            catch (_: Exception) { "Linux ajanı henüz bağlanmadı." }
+                        statusText.text = "Linux bağlantısı yok • " + message
+                        return@runOnUiThread
+                    }
+                    try {
+                        val data = JSONObject(raw)
+                        fun gib(bytes: Long): String = String.format(Locale.US, "%.2f GB", bytes / 1073741824.0)
+                        val report = buildString {
+                            append(if (data.optBoolean("online")) "● ÇEVRİMİÇİ" else "● ESKİ VERİ").append("\n")
+                            append("MAKİNE: ").append(data.optString("hostname")).append("\n")
+                            append("SİSTEM: ").append(data.optString("platform")).append(" / ").append(data.optString("architecture")).append("\n")
+                            append("CPU: ").append(data.optDouble("cpuPercent").toInt()).append("%\n")
+                            append("RAM: ").append(gib(data.optLong("memoryUsedBytes"))).append(" / ").append(gib(data.optLong("memoryTotalBytes"))).append("\n")
+                            append("DİSK: ").append(gib(data.optLong("diskUsedBytes"))).append(" / ").append(gib(data.optLong("diskTotalBytes"))).append("\n")
+                            append("ÇALIŞMA SÜRESİ: ").append(data.optLong("uptimeSeconds")).append(" saniye\n")
+                            append("SON GÜNCELLEME: ").append(data.optLong("ageSeconds")).append(" saniye önce")
+                        }
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("LINUX MAKİNESİ")
+                            .setMessage(report)
+                            .setPositiveButton("TAMAM", null)
+                            .show()
+                        statusText.text = if (data.optBoolean("online")) "Linux makinesi çevrimiçi." else "Linux verisi eski; ajanı kontrol et."
+                    } catch (e: Exception) {
+                        statusText.text = "Linux durum yanıtı okunamadı: " + (e.message ?: "JSON hatası")
                     }
                 }
             }
