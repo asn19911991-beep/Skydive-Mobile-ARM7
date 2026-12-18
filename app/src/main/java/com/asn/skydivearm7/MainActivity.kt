@@ -205,6 +205,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             hint = "Bir şey sor… Kod yaz, açıkla veya fikir üret."
             minLines = 3
             maxLines = 6
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
             gravity = Gravity.TOP
             textSize = 16f
             setTextColor(0xFFF5F8FF.toInt())
@@ -237,6 +238,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             saveSettings()
             val message = messageField.text.toString().trim()
             if (message.isNotEmpty()) sendToBackend(message, null) else statusText.text = "Önce bir mesaj yaz."
+        }
+        messageField.setOnEditorActionListener { _, actionId, event ->
+            val enterPressed = event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER &&
+                event.action == android.view.KeyEvent.ACTION_UP
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND || enterPressed) {
+                sendButton.performClick()
+                true
+            } else false
         }
         chatPage.addView(sendButton, matchWidth())
 
