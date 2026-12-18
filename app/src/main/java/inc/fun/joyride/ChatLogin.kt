@@ -110,17 +110,17 @@ class ChatLogin(context: Context) {
                         val output = socket.getOutputStream()
                         // The Auth Tab consumes this fixed redirect only to close itself.
                         // Never forward the callback parameters to another URI.
-                        val status = if (autoReturn) "302 Found\r
-Location: $RETURN_SCHEME://complete" else "200 OK"
-                        output.write(("HTTP/1.1 $status\r
-Cache-Control: no-store\r
-Referrer-Policy: no-referrer\r
-" +
-                            "Content-Type: text/plain; charset=utf-8\r
-Connection: close\r
-Content-Length: ${body.size}\r
-\r
-").toByteArray())
+                        val status = if (autoReturn) "302 Found" else "200 OK"
+                        val headers = buildString {
+                            append("HTTP/1.1 $status\r\n")
+                            if (autoReturn) append("Location: $RETURN_SCHEME://complete\r\n")
+                            append("Cache-Control: no-store\r\n")
+                            append("Referrer-Policy: no-referrer\r\n")
+                            append("Content-Type: text/plain; charset=utf-8\r\n")
+                            append("Connection: close\r\n")
+                            append("Content-Length: \${body.size}\r\n\r\n")
+                        }
+                        output.write(headers.toByteArray(Charsets.UTF_8))
                         output.write(body)
                     }
                     return code ?: throw Denied()
