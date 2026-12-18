@@ -77,6 +77,14 @@ const assistantLimiter = rateLimit({
   message: { error: "Çok fazla istek gönderildi. Biraz bekleyip tekrar dene." }
 });
 
+const terminalLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 8,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { error: "Terminal için kısa sürede çok fazla istek gönderildi. Biraz bekleyip tekrar dene." }
+});
+
 function requireAppToken(req, res, next) {
   if (!appToken) return next();
   const supplied = Buffer.from(req.get("x-app-token") || "");
@@ -85,6 +93,13 @@ function requireAppToken(req, res, next) {
     return res.status(401).json({ error: "Uygulama erişim kodu geçersiz." });
   }
   return next();
+}
+
+function requireTerminalAccess(req, res, next) {
+  if (!appToken) {
+    return res.status(503).json({ error: "Linux terminali açmak için Render ortamında APP_ACCESS_TOKEN ayarlanmalı." });
+  }
+  return requireAppToken(req, res, next);
 }
 
 function cleanHistory(history) {
@@ -258,7 +273,7 @@ const terminalCommands = new Set(["pwd", "whoami", "date", "uname", "uptime", "d
 const terminalQueue = [];
 const terminalResults = new Map();
 
-app.post("/v1/linux/terminal/command", requireAppToken, (req, res) => {
+app.post("/v1/linux/terminal/command", terminalLimiter, requireTerminalAccess, (req, res) => {
   const command = req.body?.command;
   if (typeof command !== "string" || !terminalCommands.has(command)) {
     return res.status(400).json({ error: "Bu terminal komutuna izin verilmiyor." });
@@ -291,7 +306,7 @@ app.post("/v1/linux/terminal/result", (req, res) => {
   return res.json({ ok: true });
 });
 
-app.get("/v1/linux/terminal/result/:id", requireAppToken, (req, res) => {
+app.get("/v1/linux/terminal/result/:id", requireTerminalAccess, (req, res) => {
   const item = terminalResults.get(req.params.id);
   if (!item) return res.status(404).json({ error: "Terminal isteği bulunamadı." });
   if (item.status === "pending") return res.status(202).json({ status: "pending" });
