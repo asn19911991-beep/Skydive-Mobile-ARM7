@@ -2,6 +2,7 @@ package com.asn.skydivearm7
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -56,6 +57,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         .build()
 
     private val conversation = mutableListOf<JSONObject>()
+    private var currentChatId = System.currentTimeMillis().toString()
+    private var currentChatTitle = "Yeni sohbet"
     private var tts: TextToSpeech? = null
     private var pendingMessage = ""
 
@@ -116,14 +119,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         connectionButton.setOnClickListener { saveSettings(); checkConnection() }
         root.addView(connectionButton, matchWidth())
 
-        val newChatButton = makeButton("+  YENİ SOHBET")
-        newChatButton.setOnClickListener {
-            conversation.clear()
-            persistConversation()
-            renderConversation()
-            statusText.text = "Yeni sohbet başlatıldı."
+        val chatActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
         }
-        root.addView(newChatButton, matchWidth())
+        val newChatButton = makeButton("+ YENİ SOHBET")
+        newChatButton.setOnClickListener { startNewChat() }
+        val historyButton = makeButton("☷ SOHBETLER")
+        historyButton.setOnClickListener { showChatHistory() }
+        chatActions.addView(newChatButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 6 })
+        chatActions.addView(historyButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 6 })
+        root.addView(chatActions, matchWidth())
 
         addLabel(root, "AI SUNUCU ADRESİ")
         endpointField = EditText(this).apply {
@@ -256,31 +261,116 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun loadConversation() {
-        conversation.clear()
-        val raw = getSharedPreferences("skydive_mobile", Context.MODE_PRIVATE)
-            .getString("conversation_json", "[]") ?: "[]"
+        val prefs = getSharedPreferences("skydive_mobile", Context.MODE_PRIVATE)
+        val raw = prefs.getString("chats_json", null)
+        if (raw.isNullOrBlank()) {
+            conversation.clear()
+            try {
+                val legacy = JSONArray(prefs.getString("conversation_json", "[]") ?: "[]")
+                for (i in 0 until legacy.length()) {
+                    val item = legacy.optJSONObject(i) ?: continue
+                    val role = item.optString("role")
+                    val content = item.optString("content")
+                    if ((role == "user" || role == "assistant") && content.isNotBlank()) {
+                        conversation.add(JSONObject().put("role", role).put("content", content))
+                    }
+                }
+            } catch (_: Exception) { conversation.clear() }
+            currentChatId = System.currentTimeMillis().toString()
+            currentChatTitle = conversation.firstOrNull { it.optString("role") == "user" }
+                ?.optString("content")?.take(36) ?: "Önceki sohbet"
+            persistConversation()
+            return
+        }
         try {
-            val array = JSONArray(raw)
-            for (i in 0 until array.length()) {
-                val item = array.optJSONObject(i) ?: continue
-                val role = item.optString("role")
-                val content = item.optString("content")
-                if ((role == "user" || role == "assistant") && content.isNotBlank()) {
-                    conversation.add(JSONObject().put("role", role).put("content", content))
+            val chats = JSONArray(raw)
+            val latest = (0 until chats.length()).mapNotNull { chats.optJSONObject(it) }
+                .maxByOrNull { it.optLong("updatedAt", 0L) }
+            if (latest != null) {
+                currentChatId = latest.optString("id", currentChatId)
+                currentChatTitle = latest.optString("title", "Sohbet")
+                conversation.clear()
+                val messages = latest.optJSONArray("messages") ?: JSONArray()
+                for (i in 0 until messages.length()) {
+                    val item = messages.optJSONObject(i) ?: continue
+                    val role = item.optString("role")
+                    val content = item.optString("content")
+                    if ((role == "user" || role == "assistant") && content.isNotBlank()) {
+                        conversation.add(JSONObject().put("role", role).put("content", content))
+                    }
                 }
             }
-        } catch (_: Exception) {
-            conversation.clear()
-        }
-        while (conversation.size > 100) conversation.removeAt(0)
+        } catch (_: Exception) { conversation.clear() }
     }
 
     private fun persistConversation() {
-        val array = JSONArray()
-        conversation.takeLast(100).forEach { array.put(it) }
-        getSharedPreferences("skydive_mobile", Context.MODE_PRIVATE).edit()
-            .putString("conversation_json", array.toString())
-            .apply()
+        val prefs = getSharedPreferences("skydive_mobile", Context.MODE_PRIVATE)
+        val chats = try { JSONArray(prefs.getString("chats_json", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val messages = JSONArray()
+        conversation.takeLast(100).forEach { messages.put(it) }
+        val saved = JSONObject()
+            .put("id", currentChatId)
+            .put("title", currentChatTitle)
+            .put("updatedAt", System.currentTimeMillis())
+            .put("messages", messages)
+        val rebuilt = JSONArray()
+        var replaced = false
+        for (i in 0 until chats.length()) {
+            val item = chats.optJSONObject(i) ?: continue
+            if (item.optString("id") == currentChatId) {
+                rebuilt.put(saved)
+                replaced = true
+            } else rebuilt.put(item)
+        }
+        if (!replaced) rebuilt.put(saved)
+        val trimmed = JSONArray()
+        val ordered = (0 until rebuilt.length()).mapNotNull { rebuilt.optJSONObject(it) }
+            .sortedByDescending { it.optLong("updatedAt", 0L) }.take(30)
+        ordered.forEach { trimmed.put(it) }
+        prefs.edit().putString("chats_json", trimmed.toString()).apply()
+    }
+
+    private fun startNewChat() {
+        persistConversation()
+        currentChatId = System.currentTimeMillis().toString()
+        currentChatTitle = "Yeni sohbet"
+        conversation.clear()
+        persistConversation()
+        renderConversation()
+        statusText.text = "Yeni sohbet başlatıldı."
+    }
+
+    private fun showChatHistory() {
+        persistConversation()
+        val prefs = getSharedPreferences("skydive_mobile", Context.MODE_PRIVATE)
+        val chats = try { JSONArray(prefs.getString("chats_json", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val entries = (0 until chats.length()).mapNotNull { chats.optJSONObject(it) }
+            .sortedByDescending { it.optLong("updatedAt", 0L) }
+        if (entries.isEmpty()) {
+            statusText.text = "Henüz kayıtlı sohbet yok."
+            return
+        }
+        val labels = entries.map { item ->
+            val count = item.optJSONArray("messages")?.length() ?: 0
+            (item.optString("title", "Sohbet").ifBlank { "Sohbet" }) + "  •  " + count + " mesaj"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("KAYITLI SOHBETLER")
+            .setItems(labels) { _, which ->
+                val selected = entries[which]
+                currentChatId = selected.optString("id")
+                currentChatTitle = selected.optString("title", "Sohbet")
+                conversation.clear()
+                val messages = selected.optJSONArray("messages") ?: JSONArray()
+                for (i in 0 until messages.length()) {
+                    val item = messages.optJSONObject(i) ?: continue
+                    conversation.add(JSONObject().put("role", item.optString("role")).put("content", item.optString("content")))
+                }
+                renderConversation()
+                statusText.text = "Sohbet açıldı: " + currentChatTitle
+            }
+            .setNegativeButton("KAPAT", null)
+            .show()
     }
 
     private fun renderConversation() {
@@ -585,6 +675,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val history = JSONArray()
         conversation.takeLast(8).forEach { history.put(it) }
         conversation.add(JSONObject().put("role", "user").put("content", message))
+        if (currentChatTitle == "Yeni sohbet") currentChatTitle = message.take(36).ifBlank { "Sohbet" }
         persistConversation()
         renderConversation()
 
