@@ -84,31 +84,33 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val scroll = ScrollView(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(22, 28, 22, 28)
-            setBackgroundColor(0xFF0B1220.toInt())
+            setPadding(18, 22, 18, 24)
+            setBackgroundColor(0xFF080F1B.toInt())
         }
 
         val title = TextView(this).apply {
-            text = "SKYDIVE MOBILE"
-            textSize = 26f
-            setTextColor(0xFFFFFFFF.toInt())
-            gravity = Gravity.CENTER
+            text = "SKYDIVE"
+            textSize = 29f
+            letterSpacing = 0.10f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(0xFFF3F7FF.toInt())
+            gravity = Gravity.CENTER_VERTICAL
         }
         val subtitle = TextView(this).apply {
-            text = "VOICE • SCREEN VISION • AI"
-            textSize = 12f
-            letterSpacing = 0.16f
+            text = "MOBILE AI WORKSPACE  •  ARMv7"
+            textSize = 11f
+            letterSpacing = 0.12f
             setTextColor(0xFF8FA3BF.toInt())
-            gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 22)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 3, 0, 18)
         }
 
         statusText = TextView(this).apply {
-            text = "Hazır. Önce güvenli backend adresini ayarla."
-            textSize = 14f
+            text = "●  HAZIR  •  Sunucu bağlantısını kontrol et"
+            textSize = 13f
             setTextColor(0xFF8EE6C2.toInt())
-            setPadding(14, 14, 14, 14)
-            setBackgroundColor(0xFF142238.toInt())
+            setPadding(14, 13, 14, 13)
+            setBackgroundColor(0xFF102A2B.toInt())
         }
 
         root.addView(title)
@@ -164,9 +166,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         root.addView(providerSpinner, matchWidth())
 
-        addLabel(root, "NE YAPMAMI İSTİYORSUN?")
+        addLabel(root, "NASIL YARDIMCI OLABİLİRİM?")
         messageField = EditText(this).apply {
-            hint = "Örn. Bu ekranda ne olduğunu açıkla..."
+            hint = "Bir şey sor… Kod yaz, açıkla veya fikir üret."
             minLines = 3
             maxLines = 5
             gravity = Gravity.TOP
@@ -236,9 +238,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             text = textValue
             textSize = 13f
             isAllCaps = false
-            setTextColor(0xFFFFFFFF.toInt())
-            setBackgroundColor(0xFF245B83.toInt())
-            setPadding(10, 8, 10, 8)
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(0xFFF5F9FF.toInt())
+            setBackgroundColor(0xFF176B91.toInt())
+            setPadding(12, 10, 12, 10)
         }
     }
 
