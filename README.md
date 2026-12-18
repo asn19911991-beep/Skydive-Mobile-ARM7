@@ -1,47 +1,41 @@
 # Skydive Mobile ARM7
 
-An independent Android screen-aware voice assistant client targeting 32-bit ARM devices such as phones that expose the `armeabi-v7a` ABI.
+An independent Android assistant client for 32-bit ARM devices (`armeabi-v7a`). This is not an official OpenAI Skydive app and does not access OpenAI's private implementation.
 
-This is **not an official OpenAI Skydive app** and does not access OpenAI's private Skydive implementation. OpenAI currently documents Skydive as a feature in the ChatGPT desktop app for macOS. This project builds a separate Android experience using supported APIs.
+## Android app
 
-## Android client status
+- Kotlin Android app; ARMv7-only ABI filter (`armeabi-v7a`).
+- Minimum Android API 23 (Android 6.0); designed to support older ARM phones such as Android 9 devices.
+- Turkish speech input and text-to-speech using Android system services.
+- Chat interface with provider selection, conversation history, retry, attachments and user-approved one-shot screen analysis.
+- Tools page for backend status, Render system status, Linux machine metrics and a restricted Linux diagnostic panel.
+- Settings store the HTTPS backend endpoint and app access token locally on the device.
+- GitHub Actions builds a debug APK and publishes it as an artifact.
 
-- Kotlin Android app; ARMv7-only ABI filter (`armeabi-v7a`)
-- Minimum Android API 23
-- Turkish voice input through Android speech recognition
-- Turkish text-to-speech responses through Android TTS
-- User-approved, one-shot screen capture using Android MediaProjection
-- Sends a compressed screenshot and prompt to the configured backend
-- Conversation context kept in app memory while the session is open
-- HTTPS-only backend URL; optional app access token
-- GitHub Actions debug APK build
+Screen analysis is started by the user and requires Android's screen-capture consent. It is not continuous video and does not automatically tap, type, send messages, purchase items, or delete files.
 
-The screen feature captures a single image after the user approves Android's system prompt. It is not a continuous live-video stream. This version analyzes the screen and gives guidance; it does not automatically tap, type, send messages, make purchases, or delete files.
+## AI backend and providers
 
-## Backend
+The `server/` folder contains a Node.js API proxy. It supports NVIDIA NIM, Gemini, Groq, OpenRouter, OpenAI, DeepSeek and Anthropic Claude when their respective API keys are configured as server environment variables. A provider appears as usable only when its key is configured and the selected model is available.
 
-The `server/` folder contains a Node.js proxy for the OpenAI Responses API. The OpenAI API key stays on the server and is never included in the APK.
+Deploy the backend using `render.yaml` or the instructions in `server/README.md`. Configure provider keys in the hosting service's secret environment settings, never in the Android APK or Git repository. Set a separate `APP_ACCESS_TOKEN` and enter that value in the app's Settings.
 
-1. Deploy the `render.yaml` Blueprint or run the backend using the instructions in [server/README.md](server/README.md).
-2. Set `OPENAI_API_KEY` in the hosting provider's secret/environment settings.
-3. Set `APP_ACCESS_TOKEN` to a long random value.
-4. Copy the deployed HTTPS service URL and access token into the Android app.
-5. Confirm the service is available at `/health`.
+API access and billing depend on each provider. A ChatGPT subscription does not include API usage. A parent or guardian should handle any account setup or billing. Never share API keys or access tokens in chat.
 
-A ChatGPT subscription and API billing are separate. API use may incur charges. A teen developer should have a parent or guardian handle API account setup and billing. Never paste an API key into chat, commit it to GitHub, or place it in the Android app.
+## Linux machine connection
 
-## Build
+The optional `linux-agent/` program sends read-only CPU, RAM, disk and uptime metrics to the backend. It also supports a limited diagnostic panel with only `pwd`, `whoami`, `date`, `uname`, `uptime`, `df` and `free`. These are fixed read-only operations; arbitrary shell commands, file modification and administrator access are not supported.
 
-The GitHub Actions workflow builds a debug APK on pushes to `main` and on manual dispatch. The APK is uploaded as the workflow artifact named `Skydive-Mobile-ARM7-debug`.
+See [linux-agent/README.md](linux-agent/README.md) for setup. The agent must be running on the Linux machine for live status and diagnostics.
 
-## Device compatibility
+## Build and download
 
-The build is configured for `armeabi-v7a`. Actual installation compatibility also depends on the phone's Android version and available system APIs. Check the device ABI with an Android device-info app or:
+The workflow `.github/workflows/android.yml` builds the debug APK. Open the repository's **Actions**, select the latest successful **Android ARMv7 APK** run, and download the `Skydive-Mobile-ARM7-debug` artifact. The APK is inside the downloaded ZIP.
 
-```sh
-adb shell getprop ro.product.cpu.abi
-```
+## Privacy and security
 
-## Privacy
-
-A screenshot is captured only after the user explicitly starts screen analysis and approves Android's capture prompt. The client sends that image and the prompt to the configured backend. The backend uses `store: false` for Responses API requests and does not intentionally save screenshots or conversation history, but the API provider still processes requests under its API data controls and policies. Do not share passwords, payment details, private chats, or other sensitive information in screenshots.
+- The app uses HTTPS for the backend.
+- API provider keys stay on the server.
+- Screen capture is user initiated and consent based.
+- Linux agent tokens and app access tokens must remain private.
+- Do not include passwords, payment information, private chats or other sensitive material in screenshots.
