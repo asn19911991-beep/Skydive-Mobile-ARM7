@@ -1,38 +1,62 @@
 # Skydive Mobile backend
 
-This is an independent backend for the Android client. It is not an official OpenAI Skydive service and does not unlock the macOS Skydive product.
+Independent Node.js backend for the Skydive Android ARMv7 client. This is not an official OpenAI Skydive service.
 
 ## Requirements
 
 - Node.js 20+
-- An OpenAI API project with API billing enabled
-- An API key stored only as a server environment variable
+- One or more supported AI provider API keys
+- A separate random `APP_ACCESS_TOKEN` to protect app endpoints
+- Optional `LINUX_AGENT_TOKEN` for the user's Linux metrics/diagnostic agent
 
-A ChatGPT subscription and OpenAI API billing are separate. API usage may incur charges. For a teen developer, an adult parent or guardian should handle API account setup and billing.
+API keys and tokens must stay in the hosting provider's secret environment settings. Never put them in the APK, GitHub, screenshots, or chat messages.
+
+## Supported AI providers
+
+Configure any provider keys you actually intend to use:
+
+| Environment variable | Provider |
+| --- | --- |
+| `GEMINI_API_KEY` | Google Gemini |
+| `NVIDIA_API_KEY` | NVIDIA NIM |
+| `GROQ_API_KEY` | Groq |
+| `OPENROUTER_API_KEY` | OpenRouter |
+| `OPENAI_API_KEY` | OpenAI API |
+| `DEEPSEEK_API_KEY` | DeepSeek |
+| `ANTHROPIC_API_KEY` | Anthropic Claude |
+
+Optional model overrides: `GEMINI_MODEL`, `NVIDIA_MODEL`, `GROQ_MODEL`, `OPENROUTER_MODEL`, `OPENAI_CHAT_MODEL`, `DEEPSEEK_MODEL`, `CLAUDE_MODEL`. The backend defaults are in `index.mjs`; provider model availability can change. `DEFAULT_PROVIDER` can set the preferred provider for automatic mode.
+
+A provider is listed as configured when its key is present. That does not guarantee the provider's model, quota, or account is currently available. API pricing and free quotas are controlled by each provider. A ChatGPT subscription is separate from API billing; a parent or guardian should handle account setup and billing.
 
 ## Run locally
 
-1. Copy `.env.example` to `.env`.
-2. Set `OPENAI_API_KEY` in `.env`.
-3. Set a long random `APP_ACCESS_TOKEN`.
-4. Run `npm install`.
-5. Run `npm start`.
-6. Check `http://localhost:3000/health`.
+1. Set the environment variables in a local `.env` file.
+2. Run `npm install`.
+3. Run `npm start`.
+4. Check `http://localhost:3000/health`.
 
-Do not commit `.env`, publish an API key, or put the OpenAI key in the APK.
+Do not commit `.env`.
 
-## Deploy
+## Deploy on Render
 
-The repository includes a `render.yaml` Blueprint. Create a new Blueprint from this repository and set the requested secrets in the hosting dashboard. After deployment, copy the HTTPS service URL into the Android app's AI server address field. Copy the app access token into the optional access-code field.
+Use the repository's `render.yaml` Blueprint. Configure `APP_ACCESS_TOKEN`, the provider keys you want, and optionally `LINUX_AGENT_TOKEN` in Render's environment settings. Enter the deployed HTTPS URL and app access token in the Android app's Settings.
 
-The backend exposes:
-- `GET /health`
-- `POST /v1/assistant/respond`
+## API routes
 
-The response endpoint accepts a text message, a short conversation history, and an optional JPEG/PNG/WebP data URL. It uses the Responses API with `store: false`. Requests are rate-limited and can be protected with `APP_ACCESS_TOKEN`.
+- `GET /health`: service and configured-provider summary.
+- `GET /v1/providers`: configured status and model names; never returns secret keys.
+- `POST /v1/assistant/respond`: text/image assistant request with bounded conversation history.
+- `GET /v1/system/status`: Render container-visible metrics.
+- `POST /v1/linux/heartbeat`: authenticated Linux-agent metrics.
+- `GET /v1/linux/status`: latest Linux-agent metrics.
+- `POST /v1/linux/terminal/command`, `GET /v1/linux/terminal/result/:id`: authenticated, rate-limited fixed diagnostic requests.
+- `GET /v1/linux/terminal/next`, `POST /v1/linux/terminal/result`: Linux-agent queue bridge.
+
+The Linux diagnostic feature is deliberately restricted to fixed read-only operations. It is not an arbitrary remote shell, file manager, or administrator console.
 
 ## Privacy and limits
 
-A screenshot is captured only after the user explicitly starts Android's screen-capture permission flow. The client sends one compressed image with the question; this starter version does not stream continuous screen video. The backend does not intentionally save screenshots or conversations. The API provider processes the request according to its API data controls and policies.
+Screen analysis is initiated by the user and requires Android's screen-capture consent. The client sends a single compressed screenshot with the prompt; it does not stream continuous screen video. Do not send passwords, payment information, private chats, or other sensitive content. The selected AI provider processes requests under its own API data controls and policies.
 
-This version analyzes the screen and gives guidance. It does not automatically click, type, send messages, make purchases, or delete files.
+Render's free service may sleep while idle. In-memory Linux status and pending diagnostic requests are lost when the service restarts or sleeps.
