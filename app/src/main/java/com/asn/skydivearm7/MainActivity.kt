@@ -80,7 +80,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var terminalOutputView: TextView? = null
     private var terminalDialog: AlertDialog? = null
     private var lastTerminalCommand: String = "pwd"
-    private var providerOptions: List<String> = listOf("auto", "gemini", "nvidia", "groq", "openrouter", "openai", "deepseek", "claude")
+    private var providerOptions: List<String> = listOf("auto")
     private var providerAdapter: ArrayAdapter<String>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -317,6 +317,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val saveButton = makeButton("AYARLARI KAYDET")
         saveButton.setOnClickListener { saveSettings(); statusText.text = "Ayarlar bu cihaza kaydedildi." }
         settingsPage.addView(saveButton, matchWidth())
+        val refreshProvidersButton = makeButton("YAPILANDIRILMIŞ MODELLERİ YENİLE")
+        refreshProvidersButton.setOnClickListener {
+            val selectedProvider = providerOptions.getOrElse(providerSpinner.selectedItemPosition) { "auto" }
+            statusText.text = "Sunucudaki kullanılabilir modeller alınıyor..."
+            refreshProviders(selectedProvider)
+        }
+        settingsPage.addView(refreshProvidersButton, matchWidth())
         val privacyNote = TextView(this).apply {
             text = "Güvenlik: API sağlayıcı anahtarlarını APK içine yazma. Anahtarlar sunucu ortam değişkenlerinde tutulmalıdır. Ekran görüntüsü yalnızca sen istediğinde paylaşılır."
             textSize = 12f
