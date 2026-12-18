@@ -272,8 +272,28 @@ app.post("/v1/linux/heartbeat", (req, res) => {
 const terminalCommands = new Set(["pwd", "whoami", "date", "uname", "uptime", "df", "free"]);
 const terminalQueue = [];
 const terminalResults = new Map();
+const TERMINAL_RESULT_TTL_MS = 2 * 60 * 1000;
+const MAX_TERMINAL_RESULTS = 100;
+
+function pruneTerminalState() {
+  const cutoff = Date.now() - TERMINAL_RESULT_TTL_MS;
+  for (const [id, item] of terminalResults) {
+    if (item.createdAt < cutoff || (item.completedAt && item.completedAt < cutoff)) {
+      terminalResults.delete(id);
+    }
+  }
+  for (let i = terminalQueue.length - 1; i >= 0; i--) {
+    if (terminalQueue[i].createdAt < cutoff) terminalQueue.splice(i, 1);
+  }
+  while (terminalResults.size >= MAX_TERMINAL_RESULTS) {
+    const oldestId = terminalResults.keys().next().value;
+    if (!oldestId) break;
+    terminalResults.delete(oldestId);
+  }
+}
 
 app.post("/v1/linux/terminal/command", terminalLimiter, requireTerminalAccess, (req, res) => {
+  pruneTerminalState();
   const command = req.body?.command;
   if (typeof command !== "string" || !terminalCommands.has(command)) {
     return res.status(400).json({ error: "Bu terminal komutuna izin verilmiyor." });
@@ -296,6 +316,7 @@ app.get("/v1/linux/terminal/next", (req, res) => {
 });
 
 app.post("/v1/linux/terminal/result", (req, res) => {
+  pruneTerminalState();
   if (!validLinuxAgent(req)) return res.status(401).json({ error: "Linux agent token geçersiz." });
   const { requestId, output } = req.body || {};
   if (typeof requestId !== "string" || !terminalResults.has(requestId) ||
@@ -307,6 +328,7 @@ app.post("/v1/linux/terminal/result", (req, res) => {
 });
 
 app.get("/v1/linux/terminal/result/:id", requireTerminalAccess, (req, res) => {
+  pruneTerminalState();
   const item = terminalResults.get(req.params.id);
   if (!item) return res.status(404).json({ error: "Terminal isteği bulunamadı." });
   if (item.status === "pending") return res.status(202).json({ status: "pending" });
