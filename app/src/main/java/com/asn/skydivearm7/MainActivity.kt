@@ -371,7 +371,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun loadSettings() {
         val prefs = getSharedPreferences("skydive_mobile", Context.MODE_PRIVATE)
-        endpointField.setText(prefs.getString("endpoint", ""))
+        endpointField.setText(
+            prefs.getString("endpoint", "").orEmpty().ifBlank {
+                "https://skydive-mobile-arm7.onrender.com"
+            }
+        )
         accessTokenField.setText(prefs.getString("access_token", ""))
         providerSpinner.setSelection(prefs.getInt("provider_index", 0).coerceIn(0, 7))
         loadConversation()
