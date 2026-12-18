@@ -21,7 +21,6 @@ import android.speech.tts.TextToSpeech
 import android.util.Base64
 import android.view.Gravity
 import android.view.ViewGroup
-import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -106,6 +105,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setBackgroundColor(0xFF142238.toInt())
         }
 
+        root.addView(title)
+        root.addView(subtitle)
+        root.addView(statusText, matchWidth())
+
         addLabel(root, "AI SUNUCU ADRESİ")
         endpointField = EditText(this).apply {
             hint = "https://sunucu-adresin"
@@ -184,9 +187,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(2, 18, 2, 8)
         }
 
-        root.addView(title)
-        root.addView(subtitle)
-        root.addView(statusText, matchWidth())
         root.addView(sendButton, matchWidth())
         root.addView(voiceButton, matchWidth())
         root.addView(screenButton, matchWidth())
@@ -330,6 +330,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 null,
                 mainHandler
             )
+            if (screenDisplay == null) {
+                cleanupScreenCapture()
+                statusText.text = "Ekran yakalama başlatılamadı."
+                return
+            }
 
             statusText.text = "İzin alındı. Önceki uygulamaya dönülüyor; görüntü yakalanacak."
             mainHandler.postDelayed({
@@ -359,19 +364,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
 
+        var dataUrl: String? = null
         try {
-            val dataUrl = imageToDataUrl(image)
-            cleanupScreenCapture()
-            if (dataUrl == null) {
-                statusText.text = "Ekran görüntüsü işlenemedi."
-            } else {
-                sendToBackend(pendingMessage, dataUrl)
-            }
+            dataUrl = imageToDataUrl(image)
         } catch (e: Exception) {
-            cleanupScreenCapture()
             statusText.text = "Görüntü işlenemedi: " + (e.message ?: "hata")
         } finally {
             image.close()
+        }
+        cleanupScreenCapture()
+        if (dataUrl == null) {
+            statusText.text = "Ekran görüntüsü işlenemedi."
+        } else {
+            sendToBackend(pendingMessage, dataUrl)
         }
     }
 
@@ -474,9 +479,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 response.close()
                 runOnUiThread {
                     if (!response.isSuccessful) {
-                        statusText.text = "Sunucu hatası (" + response.code + "): " +
-                            try { JSONObject(raw).optString("error", "istek başarısız") }
-                            catch (_: Exception) { "istek başarısız" }
+                        val errorMessage = try {
+                            JSONObject(raw).optString("error", "istek başarısız")
+                        } catch (_: Exception) {
+                            "istek başarısız"
+                        }
+                        statusText.text = "Sunucu hatası (" + response.code + "): " + errorMessage
                         return@runOnUiThread
                     }
                     try {
