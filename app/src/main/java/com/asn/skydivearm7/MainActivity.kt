@@ -126,6 +126,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         connectionButton.setOnClickListener { saveSettings(); checkConnection() }
         root.addView(connectionButton, matchWidth())
 
+        val systemButton = makeButton("▦  SUNUCU SİSTEM DURUMU")
+        systemButton.setOnClickListener { saveSettings(); checkSystemStatus() }
+        root.addView(systemButton, matchWidth())
+
         val chatActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -292,7 +296,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val prefs = getSharedPreferences("skydive_mobile", Context.MODE_PRIVATE)
         endpointField.setText(prefs.getString("endpoint", ""))
         accessTokenField.setText(prefs.getString("access_token", ""))
-        providerSpinner.setSelection(prefs.getInt("provider_index", 0).coerceIn(0, 5))
+        providerSpinner.setSelection(prefs.getInt("provider_index", 0).coerceIn(0, 7))
         loadConversation()
         renderConversation()
     }
@@ -506,6 +510,58 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         statusText.setTextColor(0xFF8EE6C2.toInt())
                     } catch (_: Exception) {
                         statusText.text = "● SUNUCU ÇEVRİMİÇİ • Durum yanıtı okunamadı"
+                    }
+                }
+            }
+        })
+    }
+
+    private fun checkSystemStatus() {
+        val baseUrl = endpointField.text.toString().trim().trimEnd('/')
+        if (!baseUrl.startsWith("https://")) {
+            statusText.text = "Önce HTTPS backend adresini gir."
+            return
+        }
+        statusText.text = "Sunucu sistem bilgileri alınıyor..."
+        val builder = Request.Builder().url(baseUrl + "/v1/system/status").get()
+        val token = accessTokenField.text.toString().trim()
+        if (token.isNotEmpty()) builder.header("x-app-token", token)
+        http.newCall(builder.build()).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                runOnUiThread { statusText.text = "Sistem bilgisi alınamadı: " + (e.message ?: "bağlantı hatası") }
+            }
+            override fun onResponse(call: Call, response: Response) {
+                val raw = response.body?.string().orEmpty()
+                val code = response.code
+                response.close()
+                runOnUiThread {
+                    if (code !in 200..299) {
+                        statusText.text = "Sistem durumu alınamadı • HTTP " + code
+                        return@runOnUiThread
+                    }
+                    try {
+                        val data = JSONObject(raw)
+                        val memory = data.optJSONObject("memory") ?: JSONObject()
+                        val disk = data.optJSONObject("disk") ?: JSONObject()
+                        fun gib(bytes: Long): String = String.format(Locale.US, "%.2f GB", bytes / 1073741824.0)
+                        val report = buildString {
+                            append("SUNUCU: ").append(data.optString("service")).append("\n")
+                            append("ÇALIŞMA SÜRESİ: ").append(data.optLong("uptimeSeconds")).append(" saniye\n")
+                            append("İŞLETİM ORTAMI: ").append(data.optString("platform")).append(" / ").append(data.optString("architecture")).append("\n")
+                            append("CPU ÇEKİRDEĞİ: ").append(data.optInt("cpuCores")).append("\n")
+                            append("İŞLEM BELLEĞİ (RSS): ").append(gib(memory.optLong("processRssBytes"))).append("\n")
+                            append("SİSTEM BELLEĞİ: ").append(gib(memory.optLong("systemFreeBytes"))).append(" boş / ").append(gib(memory.optLong("systemTotalBytes"))).append("\n")
+                            append("KÖK DOSYA SİSTEMİ: ").append(gib(disk.optLong("diskFreeBytes"))).append(" boş / ").append(gib(disk.optLong("totalBytes"))).append("\n\n")
+                            append(data.optString("note"))
+                        }
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("RENDER SİSTEM DURUMU")
+                            .setMessage(report)
+                            .setPositiveButton("TAMAM", null)
+                            .show()
+                        statusText.text = "Sistem bilgileri alındı."
+                    } catch (e: Exception) {
+                        statusText.text = "Sistem yanıtı okunamadı: " + (e.message ?: "JSON hatası")
                     }
                 }
             }
