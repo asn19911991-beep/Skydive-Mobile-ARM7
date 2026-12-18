@@ -149,9 +149,7 @@ class MainActivity : ComponentActivity() {
                 .withEndAction { pages.removeView(intro) }.start()
         }
         container.scrollTo(0, 0)
-        onBackInvokedDispatcher.unregisterOnBackInvokedCallback(back)
-        if (next == Page.SIGN_IN || next == Page.ACCESS)
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, back)
+        back.isEnabled = next == Page.SIGN_IN || next == Page.ACCESS
         refresh()
     }
 
