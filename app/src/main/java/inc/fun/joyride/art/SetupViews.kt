@@ -13,7 +13,6 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.graphics.text.LineBreaker
 import android.media.AudioManager
 import android.text.SpannableStringBuilder
 import android.text.Spanned

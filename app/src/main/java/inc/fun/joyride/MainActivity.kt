@@ -74,9 +74,13 @@ class MainActivity : ComponentActivity() {
             isFillViewport = true
             isVerticalScrollBarEnabled = false
             setOnApplyWindowInsetsListener { v, insets ->
-                val safe = insets.getInsets(WindowInsets.Type.systemBars() or
-                    WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
-                val pad = ((windowManager.currentWindowMetrics.bounds.width() - safe.left - safe.right - dp(520)) / 2).coerceAtLeast(0)
+                val compat = WindowInsetsCompat.toWindowInsetsCompat(insets, v)
+                val safe = compat.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or
+                        WindowInsetsCompat.Type.displayCutout() or
+                        WindowInsetsCompat.Type.ime()
+                )
+                val pad = ((resources.displayMetrics.widthPixels - safe.left - safe.right - dp(520)) / 2).coerceAtLeast(0)
                 v.setPadding(safe.left + pad, safe.top, safe.right + pad, safe.bottom)
                 insets
             }
