@@ -10,7 +10,7 @@ import urllib.request
 
 BACKEND_URL = os.environ.get("SKYDIVE_BACKEND_URL", "https://skydive-mobile-arm7.onrender.com").rstrip("/")
 AGENT_TOKEN = os.environ.get("SKYDIVE_LINUX_AGENT_TOKEN", "")
-INTERVAL = max(20, int(os.environ.get("SKYDIVE_AGENT_INTERVAL", "30")))
+INTERVAL = max(20, int(os.environ.get("SKYDIVE_AGENT_INTERVAL", "30")))\nALLOWED_COMMANDS = {"pwd", "whoami", "date", "uname", "uptime", "df", "free"}
 
 def cpu_times():
     with open("/proc/stat", "r", encoding="utf-8") as f:
@@ -72,18 +72,76 @@ def send_status(data):
     with urllib.request.urlopen(request, timeout=15) as response:
         return response.status
 
+
+def run_diagnostic(command):
+    """Run only fixed read-only diagnostics; never invokes a shell."""
+    if command not in ALLOWED_COMMANDS:
+        return "Komuta izin verilmiyor."
+    if command == "pwd":
+        return os.getcwd()
+    if command == "whoami":
+        return getpass.getuser()
+    if command == "date":
+        return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    if command == "uname":
+        return platform.platform() + " (" + platform.machine() + ")"
+    if command == "uptime":
+        try:
+            with open("/proc/uptime", "r", encoding="utf-8") as f:
+                seconds = int(float(f.read().split()[0]))
+            return "Çalışma süresi: " + str(seconds) + " saniye"
+        except Exception:
+            return "Çalışma süresi okunamadı."
+    if command == "df":
+        disk = shutil.disk_usage("/")
+        return "Kök disk: toplam " + str(disk.total) + " bayt, kullanılan " + str(disk.used) + " bayt, boş " + str(disk.free) + " bayt"
+    if command == "free":
+        total, used = memory_bytes()
+        return "RAM: toplam " + str(total) + " bayt, kullanılan " + str(used) + " bayt"
+    return "Komut desteklenmiyor."
+
+def poll_terminal():
+    request = urllib.request.Request(
+        BACKEND_URL + "/v1/linux/terminal/next",
+        headers={"x-linux-agent-token": AGENT_TOKEN},
+        method="GET"
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            if response.status == 204:
+                return
+            task = json.loads(response.read().decode("utf-8"))
+        command = task.get("command", "")
+        output = run_diagnostic(command)
+        result = urllib.request.Request(
+            BACKEND_URL + "/v1/linux/terminal/result",
+            data=json.dumps({"requestId": task.get("requestId", ""), "output": output[:6000]}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "x-linux-agent-token": AGENT_TOKEN},
+            method="POST"
+        )
+        with urllib.request.urlopen(result, timeout=10) as response:
+            print("Salt-okunur terminal isteği tamamlandı; HTTP", response.status, flush=True)
+    except Exception as exc:
+        if getattr(exc, "code", None) not in (204,):
+            print("Terminal kuyruğu kontrol edilemedi:", str(exc), flush=True)
+
 def main():
     if not AGENT_TOKEN:
         raise SystemExit("SKYDIVE_LINUX_AGENT_TOKEN ortam değişkeni ayarlı değil.")
     if not BACKEND_URL.startswith("https://"):
         raise SystemExit("SKYDIVE_BACKEND_URL HTTPS olmalı.")
     print("Skydive Linux salt-okunur durum ajanı başlatıldı.")
+    last_heartbeat = 0
     while True:
-        try:
-            print("Durum gönderildi; HTTP", send_status(payload()), flush=True)
-        except Exception as exc:
-            print("Bağlantı hatası:", str(exc), flush=True)
-        time.sleep(INTERVAL)
+        now = time.time()
+        if now - last_heartbeat >= INTERVAL:
+            try:
+                print("Durum gönderildi; HTTP", send_status(payload()), flush=True)
+                last_heartbeat = now
+            except Exception as exc:
+                print("Bağlantı hatası:", str(exc), flush=True)
+        poll_terminal()
+        time.sleep(2)
 
 if __name__ == "__main__":
     main()
