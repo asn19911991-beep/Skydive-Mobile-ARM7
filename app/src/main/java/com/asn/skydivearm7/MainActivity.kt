@@ -68,7 +68,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var messageField: EditText
     private lateinit var providerSpinner: Spinner
     private lateinit var statusText: TextView
-    private lateinit var replyText: TextView
+    private lateinit var chatContainer: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -111,6 +111,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         root.addView(title)
         root.addView(subtitle)
         root.addView(statusText, matchWidth())
+
+        val connectionButton = makeButton("●  SUNUCU BAĞLANTISINI KONTROL ET")
+        connectionButton.setOnClickListener { saveSettings(); checkConnection() }
+        root.addView(connectionButton, matchWidth())
+
+        val newChatButton = makeButton("+  YENİ SOHBET")
+        newChatButton.setOnClickListener {
+            conversation.clear()
+            persistConversation()
+            renderConversation()
+            statusText.text = "Yeni sohbet başlatıldı."
+        }
+        root.addView(newChatButton, matchWidth())
 
         addLabel(root, "AI SUNUCU ADRESİ")
         endpointField = EditText(this).apply {
@@ -180,14 +193,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             statusText.text = "Ekran yakalama durduruldu."
         }
 
-        replyText = TextView(this).apply {
-            text = "Yanıtlar burada görünecek."
-            textSize = 16f
-            setTextColor(0xFFEAF1FA.toInt())
-            setPadding(14, 16, 14, 16)
-            setBackgroundColor(0xFF142238.toInt())
-            minHeight = 120
-            setTextIsSelectable(true)
+        chatContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(2, 4, 2, 12)
         }
 
         val note = TextView(this).apply {
@@ -201,8 +209,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         root.addView(voiceButton, matchWidth())
         root.addView(screenButton, matchWidth())
         root.addView(stopButton, matchWidth())
-        addLabel(root, "ASİSTAN YANITI")
-        root.addView(replyText, matchWidth())
+        addLabel(root, "SOHBET GEÇMİŞİ")
+        root.addView(chatContainer, matchWidth())
         root.addView(note, matchWidth())
         scroll.addView(root)
         setContentView(scroll)
@@ -243,6 +251,111 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         endpointField.setText(prefs.getString("endpoint", ""))
         accessTokenField.setText(prefs.getString("access_token", ""))
         providerSpinner.setSelection(prefs.getInt("provider_index", 0).coerceIn(0, 5))
+        loadConversation()
+        renderConversation()
+    }
+
+    private fun loadConversation() {
+        conversation.clear()
+        val raw = getSharedPreferences("skydive_mobile", Context.MODE_PRIVATE)
+            .getString("conversation_json", "[]") ?: "[]"
+        try {
+            val array = JSONArray(raw)
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val role = item.optString("role")
+                val content = item.optString("content")
+                if ((role == "user" || role == "assistant") && content.isNotBlank()) {
+                    conversation.add(JSONObject().put("role", role).put("content", content))
+                }
+            }
+        } catch (_: Exception) {
+            conversation.clear()
+        }
+        while (conversation.size > 100) conversation.removeAt(0)
+    }
+
+    private fun persistConversation() {
+        val array = JSONArray()
+        conversation.takeLast(100).forEach { array.put(it) }
+        getSharedPreferences("skydive_mobile", Context.MODE_PRIVATE).edit()
+            .putString("conversation_json", array.toString())
+            .apply()
+    }
+
+    private fun renderConversation() {
+        if (!::chatContainer.isInitialized) return
+        chatContainer.removeAllViews()
+        if (conversation.isEmpty()) {
+            val empty = TextView(this).apply {
+                text = "Henüz mesaj yok. Bir soru yazarak sohbeti başlat."
+                textSize = 14f
+                setTextColor(0xFF9AAAC0.toInt())
+                setPadding(14, 18, 14, 18)
+                setBackgroundColor(0xFF142238.toInt())
+            }
+            chatContainer.addView(empty, matchWidth())
+            return
+        }
+        conversation.takeLast(40).forEach { item ->
+            val isUser = item.optString("role") == "user"
+            val bubble = TextView(this).apply {
+                text = (if (isUser) "SEN\\n" else "SKYDIVE AI\\n") + item.optString("content")
+                textSize = 15f
+                setTextColor(if (isUser) 0xFFFFFFFF.toInt() else 0xFFEAF1FA.toInt())
+                setPadding(14, 12, 14, 12)
+                setBackgroundColor(if (isUser) 0xFF174C70.toInt() else 0xFF18263A.toInt())
+                setTextIsSelectable(true)
+            }
+            val params = matchWidth().apply {
+                leftMargin = if (isUser) 34 else 0
+                rightMargin = if (isUser) 0 else 34
+                bottomMargin = 9
+            }
+            chatContainer.addView(bubble, params)
+        }
+    }
+
+    private fun checkConnection() {
+        val baseUrl = endpointField.text.toString().trim().trimEnd('/')
+        if (!baseUrl.startsWith("https://")) {
+            statusText.text = "Geçerli bir HTTPS sunucu adresi gir."
+            return
+        }
+        statusText.text = "Sunucu kontrol ediliyor..."
+        val builder = Request.Builder().url(baseUrl + "/health").get()
+        val token = accessTokenField.text.toString().trim()
+        if (token.isNotEmpty()) builder.header("x-app-token", token)
+        http.newCall(builder.build()).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                runOnUiThread {
+                    statusText.text = "● ÇEVRİMDIŞI • " + (e.message ?: "Sunucuya ulaşılamadı")
+                    statusText.setTextColor(0xFFFF8A80.toInt())
+                }
+            }
+            override fun onResponse(call: Call, response: Response) {
+                val raw = response.body?.string().orEmpty()
+                val code = response.code
+                response.close()
+                runOnUiThread {
+                    if (!response.isSuccessful) {
+                        statusText.text = "● BAĞLANTI HATASI • HTTP " + code
+                        statusText.setTextColor(0xFFFF8A80.toInt())
+                        return@runOnUiThread
+                    }
+                    try {
+                        val data = JSONObject(raw)
+                        val providers = data.optJSONArray("configuredProviders") ?: JSONArray()
+                        val names = (0 until providers.length()).map { providers.optString(it) }
+                        statusText.text = "● SUNUCU ÇEVRİMİÇİ • " +
+                            if (names.isEmpty()) "AI sağlayıcısı ayarlanmamış" else names.joinToString(", ")
+                        statusText.setTextColor(0xFF8EE6C2.toInt())
+                    } catch (_: Exception) {
+                        statusText.text = "● SUNUCU ÇEVRİMİÇİ • Durum yanıtı okunamadı"
+                    }
+                }
+            }
+        })
     }
 
     private fun saveSettings() {
@@ -469,12 +582,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             5 -> "openai"
             else -> "auto"
         }
+        val history = JSONArray()
+        conversation.takeLast(8).forEach { history.put(it) }
+        conversation.add(JSONObject().put("role", "user").put("content", message))
+        persistConversation()
+        renderConversation()
+
         val payload = JSONObject()
             .put("message", message)
             .put("provider", providerId)
-        val history = JSONArray()
-        conversation.takeLast(8).forEach { history.put(it) }
-        payload.put("history", history)
+            .put("history", history)
         if (!imageDataUrl.isNullOrBlank()) {
             payload.put("image_data_url", imageDataUrl)
         }
@@ -517,10 +634,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             statusText.text = "Sunucudan boş yanıt geldi."
                             return@runOnUiThread
                         }
-                        conversation.add(JSONObject().put("role", "user").put("content", message))
                         conversation.add(JSONObject().put("role", "assistant").put("content", answer))
-                        while (conversation.size > 12) conversation.removeAt(0)
-                        replyText.text = answer
+                        while (conversation.size > 100) conversation.removeAt(0)
+                        persistConversation()
+                        renderConversation()
                         val providerName = json.optString("provider", "")
                         val modelName = json.optString("model", "")
                         statusText.text = if (providerName.isNotBlank()) {
