@@ -482,6 +482,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun startNewChat() {
+        if (isRequestInProgress) {
+            statusText.text = "Yanıt tamamlanmadan yeni sohbet açılamaz."
+            return
+        }
         persistConversation()
         currentChatId = System.currentTimeMillis().toString()
         currentChatTitle = "Yeni sohbet"
@@ -492,6 +496,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showChatHistory() {
+        if (isRequestInProgress) {
+            statusText.text = "Yanıt tamamlanmadan sohbet geçmişi değiştirilemez."
+            return
+        }
         persistConversation()
         val prefs = getSharedPreferences("skydive_mobile", Context.MODE_PRIVATE)
         val chats = try { JSONArray(prefs.getString("chats_json", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
