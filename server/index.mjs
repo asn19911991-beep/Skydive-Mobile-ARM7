@@ -1,5 +1,7 @@
 import "dotenv/config";
 import crypto from "node:crypto";
+import os from "node:os";
+import { statfs } from "node:fs/promises";
 import express from "express";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
@@ -228,6 +230,36 @@ app.get("/health", (_req, res) => {
     configuredProviders: available,
     accessCodeRequired: Boolean(appToken)
   });
+});
+
+app.get("/v1/system/status", requireAppToken, async (_req, res) => {
+  try {
+    const memory = process.memoryUsage();
+    const filesystem = await statfs("/");
+    const diskTotal = filesystem.blocks * filesystem.bsize;
+    const diskFree = filesystem.bavail * filesystem.bsize;
+    res.json({
+      service: "Render application container",
+      uptimeSeconds: Math.floor(process.uptime()),
+      nodeVersion: process.version,
+      platform: process.platform,
+      architecture: process.arch,
+      cpuCores: os.cpus().length,
+      loadAverage: os.loadavg().map((value) => Number(value.toFixed(2))),
+      memory: {
+        processRssBytes: memory.rss,
+        processHeapUsedBytes: memory.heapUsed,
+        processHeapTotalBytes: memory.heapTotal,
+        systemTotalBytes: os.totalmem(),
+        systemFreeBytes: os.freemem()
+      },
+      disk: { totalBytes: diskTotal, freeBytes: diskFree, usedBytes: diskTotal - diskFree },
+      note: "These are container-visible metrics, not a dedicated VM resource guarantee."
+    });
+  } catch (error) {
+    console.error("System status error:", error.message);
+    res.status(503).json({ error: "Sistem bilgileri şu anda alınamadı." });
+  }
 });
 
 app.get("/v1/providers", (_req, res) => {
