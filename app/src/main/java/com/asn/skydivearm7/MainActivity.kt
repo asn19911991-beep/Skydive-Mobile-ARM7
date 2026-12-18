@@ -169,7 +169,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             statusText.text = "Ekran yakalama durduruldu."
         }
 
-        addLabel(root, "ASİSTAN YANITI")
         replyText = TextView(this).apply {
             text = "Yanıtlar burada görünecek."
             textSize = 16f
@@ -191,6 +190,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         root.addView(voiceButton, matchWidth())
         root.addView(screenButton, matchWidth())
         root.addView(stopButton, matchWidth())
+        addLabel(root, "ASİSTAN YANITI")
         root.addView(replyText, matchWidth())
         root.addView(note, matchWidth())
         scroll.addView(root)
